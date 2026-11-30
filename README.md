@@ -130,6 +130,10 @@ imprimible está en `docs/validacion`:
 
 ## Estado
 
+**Congelado en 0.6.0** hasta completar la validación de campo. No se agregan
+funciones hasta tener **2 preventas de $500** cobradas. Ver
+`docs/validacion/bitacora-5-visitas.md`.
+
 **0.6.0** — configuración inicial, agenda sin empalmes con recordatorios, clientes
 con historial, cobro con descuento y propina, comisiones, caja con PIN, reposición,
 reportes, cancelación con motivo, respaldo diario y recuperación de PIN. Pendiente:

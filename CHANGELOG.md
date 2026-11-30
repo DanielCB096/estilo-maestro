@@ -1,5 +1,12 @@
 # Changelog
 
+## Sin publicar
+
+- 0.6.0 congelado para validación de campo.
+- No se implementan historial multi-día, descuento con PIN ni multi-estación.
+- Se reanuda con 2 preventas de $500; bitácora de 5 visitas en `docs/validacion`.
+
+
 ## 0.6.0 — 2026-11-30
 
 - Descuento y propina por venta; la comisión se calcula sobre el neto y el ticket los muestra.
