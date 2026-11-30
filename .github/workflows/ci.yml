@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Front
+        working-directory: EstiloFront
+        run: |
+          npm ci
+          npm run build
+
+      - name: Pruebas
+        run: dotnet test EstiloMaestro.slnx -c Release
+
+      - name: Publicar
+        run: dotnet publish src/EstiloService/EstiloService.csproj -c Release -o artifacts/publish

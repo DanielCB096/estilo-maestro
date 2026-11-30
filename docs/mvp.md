@@ -1,0 +1,50 @@
+# MVP de Estilo Maestro
+
+**Versión:** 0.1.0
+**Fecha:** 2026-11-30
+**Alcance:** barberías y estéticas con 4–8 estaciones y PC en recepción.
+
+## Flujo diario
+
+1. Recepción abre **Agenda** y registra los turnos del día.
+2. Al terminar el servicio, **Cobrar** desde el turno o desde el carrito.
+3. El cobro congela precio y comisión; si es producto, descuenta stock.
+4. **Comisiones** muestra lo vendido y lo que se debe a cada empleado.
+5. **Caja** registra fondo, gastos y retiros; al final se cierra el corte.
+6. **Ajustes** importa licencia, crea respaldo y administra el catálogo.
+
+## Reglas de dinero
+
+- Todo en centavos enteros.
+- Comisión por línea: `importe × porcentaje`, redondeado al centavo más cercano.
+- Servicio: cantidad 1 por venta.
+- Producto: cantidad libre, limitada por stock.
+- La venta es atómica y no se puede vender sin stock.
+
+## Comisiones
+
+- Reporte por rango de fechas.
+- Liquidar registra el pago del pendiente del periodo.
+- No bloquea el cobro si hay comisiones pendientes.
+
+## Caja
+
+- Esperado = fondo + ingresos + ventas en efectivo − gastos − retiros.
+- Solo las ventas en efectivo entran al efectivo esperado.
+- Un día solo puede tener un corte; la diferencia se guarda con observaciones.
+
+## Núcleo
+
+- Licencia offline RSA-PSS para el producto `estilo`; nunca bloquea.
+- Respaldo con `PRAGMA integrity_check`.
+- `health.json` con producto, versión, esquema, licencia y respaldo.
+- Copia publicada en `%ProgramData%\SistemaMaestro\health\estilo.json`.
+
+## Pendiente para 0.2.0
+
+- PIN para corte y liquidación de comisiones.
+- Recordatorio local de turnos (sin API de WhatsApp).
+- Varias estaciones en la misma PC o tablet, sin nube.
+- Impresión térmica del ticket.
+- MSI, icono y firma de código.
+- Validación de campo: 15 visitas y 4 preventas con anticipo.

@@ -1,0 +1,935 @@
+import { useEffect, useMemo, useState } from 'react';
+
+const money = (cents) =>
+  (cents / 100).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+
+const today = () => new Date().toLocaleDateString('en-CA');
+
+const monday = () => {
+  const d = new Date();
+  const delta = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - delta);
+  return d.toLocaleDateString('en-CA');
+};
+
+async function api(path, options = {}) {
+  const response = await fetch('/api' + path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  });
+  if (!response.ok) {
+    let message = 'No se pudo completar la operación.';
+    try {
+      const body = await response.json();
+      if (body?.error) message = body.error;
+    } catch {
+      // Sin cuerpo JSON.
+    }
+    throw new Error(message);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+const timeOf = (value) => (value ? value.slice(11, 16) : '');
+
+export default function App() {
+  const [tab, setTab] = useState('agenda');
+  const [date, setDate] = useState(today());
+  const [employees, setEmployees] = useState([]);
+  const [services, setServices] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [dashboard, setDashboard] = useState(null);
+  const [license, setLicense] = useState(null);
+  const [prefill, setPrefill] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const report = (error) => {
+    setError(error?.message ?? String(error));
+    setNotice('');
+  };
+
+  const celebrate = (message) => {
+    setNotice(message);
+    setError('');
+  };
+
+  const loadCatalog = async () => {
+    try {
+      const [staff, catalog, shop] = await Promise.all([
+        api('/employees'),
+        api('/services'),
+        api('/products'),
+      ]);
+      setEmployees(staff);
+      setServices(catalog);
+      setProducts(shop);
+    } catch (problem) {
+      report(problem);
+    }
+  };
+
+  const loadDay = async () => {
+    try {
+      const [board, agenda] = await Promise.all([
+        api(`/dashboard?date=${date}`),
+        api(`/appointments?date=${date}`),
+      ]);
+      setDashboard(board);
+      setAppointments(agenda);
+    } catch (problem) {
+      report(problem);
+    }
+  };
+
+  useEffect(() => {
+    loadCatalog();
+    api('/license').then(setLicense).catch(report);
+  }, []);
+
+  useEffect(() => {
+    loadDay();
+  }, [date]);
+
+  const checkout = (appointment) => {
+    setPrefill(appointment);
+    setTab('cobrar');
+  };
+
+  const finishedSale = (sale) => {
+    celebrate(`Venta ${sale.folio} por ${money(sale.totalCents)}.`);
+    setPrefill(null);
+    loadDay();
+    loadCatalog();
+  };
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div>
+          <h1>Estilo Maestro</h1>
+          <p className="muted">Barbería y estética · operación local</p>
+        </div>
+        <div className="top-actions">
+          <label className="date">
+            <span>Día</span>
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </label>
+          <LicenseBadge license={license} />
+        </div>
+      </header>
+
+      <nav className="tabs">
+        {[
+          ['agenda', 'Agenda'],
+          ['cobrar', 'Cobrar'],
+          ['comisiones', 'Comisiones'],
+          ['caja', 'Caja'],
+          ['ajustes', 'Ajustes'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            className={tab === id ? 'tab active' : 'tab'}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {error && <div className="alert error">{error}</div>}
+      {notice && <div className="alert ok">{notice}</div>}
+
+      {tab === 'agenda' && (
+        <Agenda
+          date={date}
+          appointments={appointments}
+          employees={employees}
+          services={services}
+          onReload={loadDay}
+          onCheckout={checkout}
+          onError={report}
+        />
+      )}
+
+      {tab === 'cobrar' && (
+        <Cobrar
+          employees={employees}
+          services={services}
+          products={products}
+          prefill={prefill}
+          onDone={finishedSale}
+          onError={report}
+        />
+      )}
+
+      {tab === 'comisiones' && <Comisiones onError={report} onNotice={celebrate} />}
+
+      {tab === 'caja' && (
+        <Caja date={date} dashboard={dashboard} onReload={loadDay} onError={report} onNotice={celebrate} />
+      )}
+
+      {tab === 'ajustes' && (
+        <Ajustes
+          license={license}
+          setLicense={setLicense}
+          employees={employees}
+          services={services}
+          products={products}
+          onReload={loadCatalog}
+          onError={report}
+          onNotice={celebrate}
+        />
+      )}
+    </div>
+  );
+}
+
+function LicenseBadge({ license }) {
+  if (!license) return <span className="badge gray">Licencia…</span>;
+  const status = license.status;
+  const tone = status.showWarning ? 'amber' : license.licenseFileExists ? 'green' : 'gray';
+  return (
+    <span className={`badge ${tone}`} title={status.detail}>
+      {status.title}
+    </span>
+  );
+}
+
+function Agenda({ date, appointments, employees, services, onReload, onCheckout, onError }) {
+  const [form, setForm] = useState({
+    employeeId: '',
+    clientName: '',
+    clientPhone: '',
+    serviceId: '',
+    startsAt: `${date}T10:00`,
+    notes: '',
+  });
+
+  useEffect(() => {
+    setForm((current) => ({ ...current, startsAt: `${date}T10:00` }));
+  }, [date]);
+
+  useEffect(() => {
+    if (!form.employeeId && employees[0]) {
+      setForm((current) => ({ ...current, employeeId: employees[0].id }));
+    }
+    if (!form.serviceId && services[0]) {
+      setForm((current) => ({ ...current, serviceId: services[0].id }));
+    }
+  }, [employees, services]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/appointments', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId: Number(form.employeeId),
+          clientName: form.clientName,
+          clientPhone: form.clientPhone,
+          serviceId: form.serviceId ? Number(form.serviceId) : null,
+          startsAt: form.startsAt,
+          notes: form.notes,
+        }),
+      });
+      setForm((current) => ({ ...current, clientName: '', clientPhone: '', notes: '' }));
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const setStatus = async (id, status) => {
+    try {
+      await api(`/appointments/${id}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const activeEmployees = employees.filter((e) => e.active);
+  const activeServices = services.filter((s) => s.active);
+
+  return (
+    <section className="grid two">
+      <div className="panel">
+        <h2>Turnos del día</h2>
+        {appointments.length === 0 && <p className="muted">Sin turnos para esta fecha.</p>}
+        <div className="list">
+          {appointments.map((appointment) => (
+            <article key={appointment.id} className={`row status-${appointment.status}`}>
+              <div className="when">
+                <strong>{timeOf(appointment.startsAt)}</strong>
+                <span>{appointment.status}</span>
+              </div>
+              <div className="grow">
+                <strong>{appointment.clientName}</strong>
+                <span>{appointment.serviceName || 'Sin servicio'} · {appointment.employeeName}</span>
+                {appointment.notes && <small>{appointment.notes}</small>}
+              </div>
+              <div className="actions">
+                {appointment.status === 'pendiente' && (
+                  <>
+                    <button onClick={() => setStatus(appointment.id, 'atendido')}>Atendido</button>
+                    <button className="primary" onClick={() => onCheckout(appointment)}>Cobrar</button>
+                  </>
+                )}
+                {appointment.status !== 'cancelado' && (
+                  <button className="ghost" onClick={() => setStatus(appointment.id, 'cancelado')}>
+                    Cancelar
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <form className="panel" onSubmit={submit}>
+        <h2>Nuevo turno</h2>
+        <label>Cliente
+          <input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} required />
+        </label>
+        <label>Teléfono
+          <input value={form.clientPhone} onChange={(e) => setForm({ ...form, clientPhone: e.target.value })} />
+        </label>
+        <div className="two-fields">
+          <label>Empleado
+            <select value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })}>
+              {activeEmployees.map((employee) => (
+                <option key={employee.id} value={employee.id}>{employee.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>Servicio
+            <select value={form.serviceId} onChange={(e) => setForm({ ...form, serviceId: e.target.value })}>
+              {activeServices.map((service) => (
+                <option key={service.id} value={service.id}>
+                  {service.name} · {money(service.priceCents)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label>Inicio
+          <input type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} required />
+        </label>
+        <label>Notas
+          <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+        </label>
+        <button className="primary" type="submit">Guardar turno</button>
+      </form>
+    </section>
+  );
+}
+
+function Cobrar({ employees, services, products, prefill, onDone, onError }) {
+  const [employeeId, setEmployeeId] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('efectivo');
+  const [lines, setLines] = useState([]);
+  const [appointmentId, setAppointmentId] = useState(null);
+
+  useEffect(() => {
+    if (prefill) {
+      setEmployeeId(String(prefill.employeeId));
+      setClientName(prefill.clientName);
+      setAppointmentId(prefill.id);
+      if (prefill.serviceId) {
+        const service = services.find((s) => s.id === prefill.serviceId);
+        if (service) setLines([{ kind: 'servicio', referenceId: service.id, name: service.name, price: service.priceCents, quantity: 1 }]);
+      }
+    } else if (!employeeId && employees[0]) {
+      setEmployeeId(String(employees[0].id));
+    }
+  }, [prefill, employees, services]);
+
+  const total = useMemo(
+    () => lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
+    [lines],
+  );
+
+  const addService = (id) => {
+    const service = services.find((s) => s.id === Number(id));
+    if (!service) return;
+    setLines((current) => {
+      if (current.some((line) => line.kind === 'servicio' && line.referenceId === service.id)) return current;
+      return [...current, { kind: 'servicio', referenceId: service.id, name: service.name, price: service.priceCents, quantity: 1 }];
+    });
+  };
+
+  const addProduct = (id) => {
+    const product = products.find((p) => p.id === Number(id));
+    if (!product) return;
+    setLines((current) => {
+      const existing = current.find((line) => line.kind === 'producto' && line.referenceId === product.id);
+      if (existing) {
+        if (existing.quantity >= product.stock) return current;
+        return current.map((line) => line === existing ? { ...line, quantity: line.quantity + 1 } : line);
+      }
+      if (product.stock < 1) return current;
+      return [...current, { kind: 'producto', referenceId: product.id, name: product.name, price: product.priceCents, quantity: 1 }];
+    });
+  };
+
+  const changeQuantity = (index, delta) => {
+    setLines((current) => current
+      .map((line, position) => {
+        if (position !== index) return line;
+        if (line.kind === 'servicio') return line;
+        const product = products.find((p) => p.id === line.referenceId);
+        const next = line.quantity + delta;
+        if (next < 1 || next > (product?.stock ?? 0)) return line;
+        return { ...line, quantity: next };
+      }));
+  };
+
+  const submit = async () => {
+    try {
+      const sale = await api('/sales', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId: Number(employeeId),
+          clientName,
+          paymentMethod,
+          appointmentId,
+          lines: lines.map((line) => ({
+            kind: line.kind,
+            referenceId: line.referenceId,
+            quantity: line.quantity,
+          })),
+        }),
+      });
+      setLines([]);
+      setClientName('');
+      setAppointmentId(null);
+      onDone(sale);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const activeServices = services.filter((s) => s.active);
+  const activeProducts = products.filter((p) => p.active);
+
+  return (
+    <section className="grid two">
+      <div className="panel">
+        <h2>Carrito</h2>
+        {lines.length === 0 && <p className="muted">Agrega servicios o productos.</p>}
+        <div className="list">
+          {lines.map((line, index) => (
+            <article key={`${line.kind}-${line.referenceId}`} className="row">
+              <div className="grow">
+                <strong>{line.name}</strong>
+                <span>{line.kind} · {money(line.price)}</span>
+              </div>
+              <div className="quantity">
+                {line.kind === 'producto' && <button onClick={() => changeQuantity(index, -1)}>−</button>}
+                <span>{line.quantity}</span>
+                {line.kind === 'producto' && <button onClick={() => changeQuantity(index, 1)}>+</button>}
+              </div>
+              <strong>{money(line.price * line.quantity)}</strong>
+              <button className="ghost" onClick={() => setLines(lines.filter((_, i) => i !== index))}>Quitar</button>
+            </article>
+          ))}
+        </div>
+
+        <div className="total">
+          <span>Total</span>
+          <strong>{money(total)}</strong>
+        </div>
+
+        <div className="two-fields">
+          <label>Empleado
+            <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+              {employees.filter((e) => e.active).map((employee) => (
+                <option key={employee.id} value={employee.id}>{employee.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>Método
+            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+              <option value="efectivo">Efectivo</option>
+              <option value="tarjeta">Tarjeta</option>
+              <option value="transferencia">Transferencia</option>
+            </select>
+          </label>
+        </div>
+        <label>Cliente (opcional)
+          <input value={clientName} onChange={(e) => setClientName(e.target.value)} />
+        </label>
+        <button className="primary" disabled={lines.length === 0} onClick={submit}>Cobrar {money(total)}</button>
+      </div>
+
+      <div className="panel">
+        <h2>Servicios</h2>
+        <div className="chips">
+          {activeServices.map((service) => (
+            <button key={service.id} className="chip" onClick={() => addService(service.id)}>
+              {service.name} · {money(service.priceCents)}
+            </button>
+          ))}
+        </div>
+        <h2>Productos</h2>
+        <div className="chips">
+          {activeProducts.map((product) => (
+            <button key={product.id} className="chip" onClick={() => addProduct(product.id)} disabled={product.stock < 1}>
+              {product.name} · {money(product.priceCents)} · {product.stock} en stock
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Comisiones({ onError, onNotice }) {
+  const [from, setFrom] = useState(monday());
+  const [to, setTo] = useState(today());
+  const [rows, setRows] = useState([]);
+
+  const load = async () => {
+    try {
+      setRows(await api(`/commissions?from=${from}&to=${to}`));
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const pay = async (employeeId) => {
+    try {
+      await api('/commissions/pay', {
+        method: 'POST',
+        body: JSON.stringify({ employeeId, fromDate: from, toDate: to }),
+      });
+      onNotice('Comisión liquidada.');
+      load();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  return (
+    <section className="panel">
+      <h2>Comisiones por empleado</h2>
+      <div className="filters">
+        <label>Desde <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>Hasta <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <button onClick={load}>Consultar</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Empleado</th>
+            <th>Servicios</th>
+            <th>Vendido</th>
+            <th>Comisión</th>
+            <th>Pagado</th>
+            <th>Pendiente</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.employeeId}>
+              <td>{row.employeeName}</td>
+              <td>{row.services}</td>
+              <td>{money(row.salesCents)}</td>
+              <td>{money(row.commissionCents)}</td>
+              <td>{money(row.paidCents)}</td>
+              <td className={row.pendingCents > 0 ? 'pending' : ''}>{money(row.pendingCents)}</td>
+              <td>
+                <button disabled={row.pendingCents <= 0} onClick={() => pay(row.employeeId)}>
+                  Liquidar
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">La liquidación registra el pago del periodo consultado. No bloquea la operación.</p>
+    </section>
+  );
+}
+
+function Caja({ date, dashboard, onReload, onError, onNotice }) {
+  const [summary, setSummary] = useState(null);
+  const [movements, setMovements] = useState([]);
+  const [closings, setClosings] = useState([]);
+  const [movement, setMovement] = useState({ kind: 'fondo', amount: '', reason: '' });
+  const [close, setClose] = useState({ counted: '', notes: '' });
+
+  const load = async () => {
+    try {
+      const [cash, list, history] = await Promise.all([
+        api(`/cash?date=${date}`),
+        api(`/cash/movements?date=${date}`),
+        api('/cash/closings?limit=10'),
+      ]);
+      setSummary(cash);
+      setMovements(list);
+      setClosings(history);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [date]);
+
+  const addMovement = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/cash/movements', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: movement.kind,
+          amountCents: Math.round(Number(movement.amount) * 100),
+          reason: movement.reason,
+        }),
+      });
+      setMovement({ ...movement, amount: '', reason: '' });
+      onNotice('Movimiento registrado.');
+      load();
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const closeDay = async (event) => {
+    event.preventDefault();
+    try {
+      const result = await api(`/cash/close?date=${date}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          countedCents: Math.round(Number(close.counted) * 100),
+          notes: close.notes,
+        }),
+      });
+      onNotice(`Corte cerrado. Diferencia: ${money(result.differenceCents)}.`);
+      setClose({ counted: '', notes: '' });
+      load();
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  return (
+    <section className="stack">
+      <div className="metrics">
+        <Metric label="Ventas" value={money(dashboard?.salesCents ?? 0)} note={`${dashboard?.salesCount ?? 0} tickets`} />
+        <Metric label="Efectivo" value={money(summary?.cashSalesCents ?? 0)} note="Ventas en efectivo" />
+        <Metric label="Tarjeta" value={money(summary?.cardSalesCents ?? 0)} note="Ventas con tarjeta" />
+        <Metric label="Esperado en caja" value={money(summary?.expectedCents ?? 0)} note="Fondo + efectivo − gastos" />
+        <Metric label="Comisiones del día" value={money(dashboard?.commissionCents ?? 0)} note="Por pagar a empleados" />
+      </div>
+
+      <div className="grid two">
+        <div className="panel">
+          <h2>Movimientos de caja</h2>
+          <form className="inline" onSubmit={addMovement}>
+            <select value={movement.kind} onChange={(e) => setMovement({ ...movement, kind: e.target.value })}>
+              <option value="fondo">Fondo</option>
+              <option value="ingreso">Ingreso</option>
+              <option value="gasto">Gasto</option>
+              <option value="retiro">Retiro</option>
+            </select>
+            <input type="number" step="0.01" min="0.01" placeholder="Monto" value={movement.amount}
+              onChange={(e) => setMovement({ ...movement, amount: e.target.value })} required />
+            <input placeholder="Motivo" value={movement.reason}
+              onChange={(e) => setMovement({ ...movement, reason: e.target.value })} />
+            <button type="submit">Agregar</button>
+          </form>
+          <div className="list">
+            {movements.map((item) => (
+              <article key={item.id} className="row">
+                <div className="grow">
+                  <strong>{item.kind}</strong>
+                  <span>{item.reason || 'Sin motivo'}</span>
+                </div>
+                <strong>{money(item.amountCents)}</strong>
+              </article>
+            ))}
+            {movements.length === 0 && <p className="muted">Sin movimientos hoy.</p>}
+          </div>
+        </div>
+
+        <div className="panel">
+          <h2>Corte del día</h2>
+          {summary?.closing ? (
+            <div className="closing">
+              <p>Cerrado con {money(summary.closing.countedCents)} contados.</p>
+              <p className={summary.closing.differenceCents === 0 ? 'ok-text' : 'pending'}>
+                Diferencia: {money(summary.closing.differenceCents)}
+              </p>
+              {summary.closing.notes && <p className="muted">{summary.closing.notes}</p>}
+            </div>
+          ) : (
+            <form onSubmit={closeDay}>
+              <label>Efectivo contado
+                <input type="number" step="0.01" min="0" value={close.counted}
+                  onChange={(e) => setClose({ ...close, counted: e.target.value })} required />
+              </label>
+              <label>Observaciones
+                <input value={close.notes} onChange={(e) => setClose({ ...close, notes: e.target.value })} />
+              </label>
+              <button className="primary" type="submit">Cerrar corte</button>
+            </form>
+          )}
+
+          <h2>Últimos cortes</h2>
+          <div className="list">
+            {closings.map((item) => (
+              <article key={item.id} className="row">
+                <div className="grow">
+                  <strong>{item.date}</strong>
+                  <span>Esperado {money(item.expectedCents)} · Contado {money(item.countedCents)}</span>
+                </div>
+                <strong className={item.differenceCents === 0 ? 'ok-text' : 'pending'}>
+                  {money(item.differenceCents)}
+                </strong>
+              </article>
+            ))}
+            {closings.length === 0 && <p className="muted">Todavía no hay cortes.</p>}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Metric({ label, value, note }) {
+  return (
+    <article className="metric">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </article>
+  );
+}
+
+function Ajustes({ license, setLicense, employees, services, products, onReload, onError, onNotice }) {
+  const [content, setContent] = useState('');
+  const [employee, setEmployee] = useState({ name: '', commissionPercent: 40 });
+  const [service, setService] = useState({ name: '', price: '', commissionPercent: 40, durationMinutes: 30 });
+  const [product, setProduct] = useState({ name: '', price: '', stock: 0, commissionPercent: 10 });
+
+  const importLicense = async () => {
+    try {
+      const info = await api('/license', {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      });
+      setLicense(info);
+      setContent('');
+      onNotice('Licencia importada.');
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const readFile = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setContent(await file.text());
+  };
+
+  const backup = async () => {
+    try {
+      const info = await api('/backup', { method: 'POST' });
+      onNotice(`Respaldo creado: ${info.path}`);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const addEmployee = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/employees', {
+        method: 'POST',
+        body: JSON.stringify({ name: employee.name, commissionPercent: Number(employee.commissionPercent) }),
+      });
+      setEmployee({ name: '', commissionPercent: 40 });
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const addService = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/services', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: service.name,
+          priceCents: Math.round(Number(service.price) * 100),
+          commissionPercent: Number(service.commissionPercent),
+          durationMinutes: Number(service.durationMinutes),
+        }),
+      });
+      setService({ name: '', price: '', commissionPercent: 40, durationMinutes: 30 });
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const addProduct = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: product.name,
+          priceCents: Math.round(Number(product.price) * 100),
+          stock: Number(product.stock),
+          commissionPercent: Number(product.commissionPercent),
+        }),
+      });
+      setProduct({ name: '', price: '', stock: 0, commissionPercent: 10 });
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const toggle = async (path, id, active) => {
+    try {
+      await api(`${path}/${id}/active`, {
+        method: 'POST',
+        body: JSON.stringify({ active: !active }),
+      });
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  return (
+    <section className="stack">
+      <div className="grid two">
+        <div className="panel">
+          <h2>Licencia</h2>
+          {license ? (
+            <>
+              <p><strong>{license.status.title}</strong></p>
+              <p className="muted">{license.status.detail}</p>
+              <ul className="plain">
+                <li>Cliente: {license.status.customer || '—'}</li>
+                <li>Folio: {license.status.licenseId || '—'}</li>
+                <li>Soporte hasta: {license.status.supportUntil || '—'}</li>
+                <li>Días de prueba: {license.status.trialDaysRemaining}</li>
+              </ul>
+            </>
+          ) : <p className="muted">Consultando licencia…</p>}
+          <label>Pegar licencia
+            <textarea rows="4" value={content} onChange={(e) => setContent(e.target.value)} />
+          </label>
+          <div className="inline">
+            <input type="file" accept=".sml,.poslic,.txt" onChange={readFile} />
+            <button className="primary" disabled={!content.trim()} onClick={importLicense}>Importar</button>
+          </div>
+        </div>
+
+        <div className="panel">
+          <h2>Respaldo</h2>
+          <p className="muted">Copia consistente de la base con verificación de integridad.</p>
+          <button className="primary" onClick={backup}>Crear respaldo ahora</button>
+          <p className="muted">
+            El reporte de salud y el estado se publican para el panel del dueño.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid three">
+        <div className="panel">
+          <h2>Empleados</h2>
+          <form onSubmit={addEmployee} className="stack-form">
+            <input placeholder="Nombre" value={employee.name}
+              onChange={(e) => setEmployee({ ...employee, name: e.target.value })} required />
+            <label>Comisión % <input type="number" min="0" max="100" value={employee.commissionPercent}
+              onChange={(e) => setEmployee({ ...employee, commissionPercent: e.target.value })} /></label>
+            <button type="submit">Agregar</button>
+          </form>
+          <div className="list">
+            {employees.map((item) => (
+              <article key={item.id} className="row">
+                <div className="grow"><strong>{item.name}</strong><span>{item.commissionPercent}%</span></div>
+                <button className="ghost" onClick={() => toggle('/employees', item.id, item.active)}>
+                  {item.active ? 'Desactivar' : 'Activar'}
+                </button>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        <div className="panel">
+          <h2>Servicios</h2>
+          <form onSubmit={addService} className="stack-form">
+            <input placeholder="Nombre" value={service.name}
+              onChange={(e) => setService({ ...service, name: e.target.value })} required />
+            <input type="number" step="0.01" placeholder="Precio" value={service.price}
+              onChange={(e) => setService({ ...service, price: e.target.value })} required />
+            <label>Comisión % <input type="number" min="0" max="100" value={service.commissionPercent}
+              onChange={(e) => setService({ ...service, commissionPercent: e.target.value })} /></label>
+            <label>Minutos <input type="number" min="5" max="480" value={service.durationMinutes}
+              onChange={(e) => setService({ ...service, durationMinutes: e.target.value })} /></label>
+            <button type="submit">Agregar</button>
+          </form>
+          <div className="list">
+            {services.map((item) => (
+              <article key={item.id} className="row">
+                <div className="grow"><strong>{item.name}</strong><span>{money(item.priceCents)} · {item.commissionPercent}%</span></div>
+                <button className="ghost" onClick={() => toggle('/services', item.id, item.active)}>
+                  {item.active ? 'Desactivar' : 'Activar'}
+                </button>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        <div className="panel">
+          <h2>Productos</h2>
+          <form onSubmit={addProduct} className="stack-form">
+            <input placeholder="Nombre" value={product.name}
+              onChange={(e) => setProduct({ ...product, name: e.target.value })} required />
+            <input type="number" step="0.01" placeholder="Precio" value={product.price}
+              onChange={(e) => setProduct({ ...product, price: e.target.value })} required />
+            <label>Stock <input type="number" min="0" value={product.stock}
+              onChange={(e) => setProduct({ ...product, stock: e.target.value })} /></label>
+            <label>Comisión % <input type="number" min="0" max="100" value={product.commissionPercent}
+              onChange={(e) => setProduct({ ...product, commissionPercent: e.target.value })} /></label>
+            <button type="submit">Agregar</button>
+          </form>
+          <div className="list">
+            {products.map((item) => (
+              <article key={item.id} className="row">
+                <div className="grow"><strong>{item.name}</strong><span>{money(item.priceCents)} · stock {item.stock}</span></div>
+                <button className="ghost" onClick={() => toggle('/products', item.id, item.active)}>
+                  {item.active ? 'Desactivar' : 'Activar'}
+                </button>
+              </article>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

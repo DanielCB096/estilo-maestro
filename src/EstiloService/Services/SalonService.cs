@@ -1,0 +1,803 @@
+using System.Globalization;
+using EstiloService.Contracts;
+using EstiloService.Data;
+using Microsoft.Data.Sqlite;
+
+namespace EstiloService.Services;
+
+/// <summary>
+/// Reglas de la barbería: agenda, cobro atómico, comisiones y corte de caja.
+/// Todo el dinero se maneja en centavos.
+/// </summary>
+public sealed class SalonService
+{
+    public static readonly string[] PaymentMethods = ["efectivo", "tarjeta", "transferencia"];
+    public static readonly string[] AppointmentStatuses = ["pendiente", "atendido", "cancelado"];
+    public static readonly string[] CashKinds = ["fondo", "ingreso", "gasto", "retiro"];
+
+    private readonly Database _db;
+    private readonly Func<DateTime> _now;
+
+    public SalonService(Database db, Func<DateTime>? now = null)
+    {
+        _db = db;
+        _now = now ?? (() => DateTime.Now);
+    }
+
+    public IReadOnlyList<EmployeeView> Employees()
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, name, commission_percent, active FROM employees ORDER BY active DESC, name;";
+        using var reader = command.ExecuteReader();
+        var list = new List<EmployeeView>();
+        while (reader.Read())
+        {
+            list.Add(new EmployeeView(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3) == 1));
+        }
+        return list;
+    }
+
+    public EmployeeView AddEmployee(EmployeeRequest request)
+    {
+        var name = Clean(request.Name, "El nombre del empleado es obligatorio.");
+        var percent = CheckPercent(request.CommissionPercent);
+        using var connection = _db.Open();
+        Database.Exec(connection,
+            "INSERT INTO employees (name, commission_percent, created_at) VALUES (@name, @pct, @now);",
+            c =>
+            {
+                c.Parameters.AddWithValue("@name", name);
+                c.Parameters.AddWithValue("@pct", percent);
+                c.Parameters.AddWithValue("@now", Timestamp());
+            });
+        return new EmployeeView((int)Database.ScalarLong(connection, "SELECT last_insert_rowid();"), name, percent, true);
+    }
+
+    public void SetEmployeeActive(int id, bool active)
+    {
+        using var connection = _db.Open();
+        Database.Exec(connection, "UPDATE employees SET active = @active WHERE id = @id;", c =>
+        {
+            c.Parameters.AddWithValue("@active", active ? 1 : 0);
+            c.Parameters.AddWithValue("@id", id);
+        });
+    }
+
+    public IReadOnlyList<ServiceView> Services()
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, name, price_cents, commission_percent, duration_minutes, active
+            FROM services ORDER BY active DESC, name;
+            """;
+        using var reader = command.ExecuteReader();
+        var list = new List<ServiceView>();
+        while (reader.Read())
+        {
+            list.Add(new ServiceView(
+                reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2),
+                reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5) == 1));
+        }
+        return list;
+    }
+
+    public ServiceView AddService(ServiceRequest request)
+    {
+        var name = Clean(request.Name, "El nombre del servicio es obligatorio.");
+        if (request.PriceCents < 0) throw new ValidationException("El precio no puede ser negativo.");
+        var percent = CheckPercent(request.CommissionPercent);
+        if (request.DurationMinutes is < 5 or > 480)
+            throw new ValidationException("La duración debe estar entre 5 y 480 minutos.");
+
+        using var connection = _db.Open();
+        Database.Exec(connection, """
+            INSERT INTO services (name, price_cents, commission_percent, duration_minutes)
+            VALUES (@name, @price, @pct, @minutes);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@name", name);
+            c.Parameters.AddWithValue("@price", request.PriceCents);
+            c.Parameters.AddWithValue("@pct", percent);
+            c.Parameters.AddWithValue("@minutes", request.DurationMinutes);
+        });
+        return new ServiceView(
+            (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();"),
+            name, request.PriceCents, percent, request.DurationMinutes, true);
+    }
+
+    public void SetServiceActive(int id, bool active)
+    {
+        using var connection = _db.Open();
+        Database.Exec(connection, "UPDATE services SET active = @active WHERE id = @id;", c =>
+        {
+            c.Parameters.AddWithValue("@active", active ? 1 : 0);
+            c.Parameters.AddWithValue("@id", id);
+        });
+    }
+
+    public IReadOnlyList<ProductView> Products()
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, name, price_cents, stock, commission_percent, active
+            FROM products ORDER BY active DESC, name;
+            """;
+        using var reader = command.ExecuteReader();
+        var list = new List<ProductView>();
+        while (reader.Read())
+        {
+            list.Add(new ProductView(
+                reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2),
+                reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5) == 1));
+        }
+        return list;
+    }
+
+    public ProductView AddProduct(ProductRequest request)
+    {
+        var name = Clean(request.Name, "El nombre del producto es obligatorio.");
+        if (request.PriceCents < 0) throw new ValidationException("El precio no puede ser negativo.");
+        if (request.Stock < 0) throw new ValidationException("El stock no puede ser negativo.");
+        var percent = CheckPercent(request.CommissionPercent);
+
+        using var connection = _db.Open();
+        Database.Exec(connection, """
+            INSERT INTO products (name, price_cents, stock, commission_percent)
+            VALUES (@name, @price, @stock, @pct);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@name", name);
+            c.Parameters.AddWithValue("@price", request.PriceCents);
+            c.Parameters.AddWithValue("@stock", request.Stock);
+            c.Parameters.AddWithValue("@pct", percent);
+        });
+        return new ProductView(
+            (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();"),
+            name, request.PriceCents, request.Stock, percent, true);
+    }
+
+    public void SetProductActive(int id, bool active)
+    {
+        using var connection = _db.Open();
+        Database.Exec(connection, "UPDATE products SET active = @active WHERE id = @id;", c =>
+        {
+            c.Parameters.AddWithValue("@active", active ? 1 : 0);
+            c.Parameters.AddWithValue("@id", id);
+        });
+    }
+
+    public IReadOnlyList<AppointmentView> Appointments(string date)
+    {
+        var day = ParseDate(date);
+        using var connection = _db.Open();
+        return ReadAppointments(connection, day.ToString("yyyy-MM-dd"));
+    }
+
+    public AppointmentView AddAppointment(AppointmentRequest request)
+    {
+        var name = Clean(request.ClientName, "El nombre del cliente es obligatorio.");
+        var starts = ParseLocalDateTime(request.StartsAt);
+        using var connection = _db.Open();
+
+        var employee = Database.ScalarText(connection,
+            "SELECT name FROM employees WHERE id = @id AND active = 1;", c =>
+            {
+                c.Parameters.AddWithValue("@id", request.EmployeeId);
+            }) ?? throw new ValidationException("El empleado no existe o está inactivo.");
+
+        string? serviceName = null;
+        if (request.ServiceId is { } serviceId)
+        {
+            serviceName = Database.ScalarText(connection,
+                "SELECT name FROM services WHERE id = @id AND active = 1;", c =>
+                {
+                    c.Parameters.AddWithValue("@id", serviceId);
+                }) ?? throw new ValidationException("El servicio no existe o está inactivo.");
+        }
+
+        Database.Exec(connection, """
+            INSERT INTO appointments
+                (employee_id, client_name, client_phone, service_id, starts_at, status, notes, created_at)
+            VALUES (@employee, @client, @phone, @service, @starts, 'pendiente', @notes, @now);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@employee", request.EmployeeId);
+            c.Parameters.AddWithValue("@client", name);
+            c.Parameters.AddWithValue("@phone", request.ClientPhone?.Trim() ?? string.Empty);
+            c.Parameters.AddWithValue("@service", (object?)request.ServiceId ?? DBNull.Value);
+            c.Parameters.AddWithValue("@starts", starts.ToString("yyyy-MM-dd HH:mm:ss"));
+            c.Parameters.AddWithValue("@notes", request.Notes?.Trim() ?? string.Empty);
+            c.Parameters.AddWithValue("@now", Timestamp());
+        });
+
+        var id = (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();");
+        return new AppointmentView(
+            id, request.EmployeeId, employee, name, request.ClientPhone?.Trim() ?? string.Empty,
+            request.ServiceId, serviceName ?? string.Empty,
+            starts.ToString("yyyy-MM-dd HH:mm:ss"), "pendiente", request.Notes?.Trim() ?? string.Empty);
+    }
+
+    public void SetAppointmentStatus(int id, string status)
+    {
+        var clean = (status ?? string.Empty).Trim().ToLowerInvariant();
+        if (!AppointmentStatuses.Contains(clean))
+            throw new ValidationException("El estado del turno no es válido.");
+
+        using var connection = _db.Open();
+        var affected = 0;
+        Database.Exec(connection,
+            "UPDATE appointments SET status = @status WHERE id = @id;", c =>
+            {
+                c.Parameters.AddWithValue("@status", clean);
+                c.Parameters.AddWithValue("@id", id);
+                affected = c.ExecuteNonQuery();
+            });
+        if (affected == 0) throw new NotFoundException("El turno no existe.");
+    }
+
+    public SaleView CreateSale(SaleRequest request)
+    {
+        var method = (request.PaymentMethod ?? string.Empty).Trim().ToLowerInvariant();
+        if (!PaymentMethods.Contains(method))
+            throw new ValidationException("El método de pago no es válido.");
+        if (request.Lines is null || request.Lines.Count == 0)
+            throw new ValidationException("La venta necesita al menos un servicio o producto.");
+
+        var created = Timestamp();
+        using var connection = _db.Open();
+        Database.BeginImmediate(connection);
+        try
+        {
+            var employeeName = Database.ScalarText(connection,
+                "SELECT name FROM employees WHERE id = @id AND active = 1;", c =>
+                {
+                    c.Parameters.AddWithValue("@id", request.EmployeeId);
+                }) ?? throw new ValidationException("El empleado no existe o está inactivo.");
+
+            var lines = new List<PreparedLine>();
+            foreach (var line in request.Lines)
+            {
+                var kind = (line.Kind ?? string.Empty).Trim().ToLowerInvariant();
+                if (line.Quantity <= 0) throw new ValidationException("La cantidad debe ser mayor a cero.");
+
+                if (kind == "servicio")
+                {
+                    if (line.Quantity != 1)
+                        throw new ValidationException("Un servicio se cobra una vez por venta.");
+                    var service = ReadService(connection, line.ReferenceId)
+                        ?? throw new ValidationException("El servicio no existe o está inactivo.");
+                    lines.Add(new PreparedLine(
+                        "servicio", service.Id, service.Name, 1, service.Price,
+                        service.CommissionPercent));
+                }
+                else if (kind == "producto")
+                {
+                    var product = ReadProduct(connection, line.ReferenceId)
+                        ?? throw new ValidationException("El producto no existe o está inactivo.");
+                    if (line.Quantity > product.Stock)
+                        throw new ValidationException($"No hay stock suficiente de {product.Name}.");
+                    lines.Add(new PreparedLine(
+                        "producto", product.Id, product.Name, line.Quantity, product.Price,
+                        product.CommissionPercent));
+                }
+                else
+                {
+                    throw new ValidationException("El tipo de línea no es válido.");
+                }
+            }
+
+            var total = lines.Sum(l => l.AmountCents);
+            var commission = lines.Sum(l => l.CommissionCents);
+            if (total <= 0) throw new ValidationException("El total debe ser mayor a cero.");
+
+            Database.Exec(connection, """
+                INSERT INTO sales
+                    (employee_id, client_name, total_cents, commission_cents, payment_method,
+                     status, appointment_id, created_at)
+                VALUES (@employee, @client, @total, @commission, @method, 'pagada', @appointment, @now);
+                """, c =>
+            {
+                c.Parameters.AddWithValue("@employee", request.EmployeeId);
+                c.Parameters.AddWithValue("@client", request.ClientName?.Trim() ?? string.Empty);
+                c.Parameters.AddWithValue("@total", total);
+                c.Parameters.AddWithValue("@commission", commission);
+                c.Parameters.AddWithValue("@method", method);
+                c.Parameters.AddWithValue("@appointment", (object?)request.AppointmentId ?? DBNull.Value);
+                c.Parameters.AddWithValue("@now", created);
+            });
+
+            var saleId = (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();");
+            var folio = $"E-{saleId:D6}";
+            Database.Exec(connection, "UPDATE sales SET folio = @folio WHERE id = @id;", c =>
+            {
+                c.Parameters.AddWithValue("@folio", folio);
+                c.Parameters.AddWithValue("@id", saleId);
+            });
+
+            foreach (var line in lines)
+            {
+                Database.Exec(connection, """
+                    INSERT INTO sale_lines
+                        (sale_id, kind, reference_id, description, quantity, unit_price_cents,
+                         amount_cents, commission_percent, commission_cents)
+                    VALUES (@sale, @kind, @reference, @description, @quantity, @price,
+                            @amount, @percent, @commission);
+                    """, c =>
+                {
+                    c.Parameters.AddWithValue("@sale", saleId);
+                    c.Parameters.AddWithValue("@kind", line.Kind);
+                    c.Parameters.AddWithValue("@reference", line.ReferenceId);
+                    c.Parameters.AddWithValue("@description", line.Description);
+                    c.Parameters.AddWithValue("@quantity", line.Quantity);
+                    c.Parameters.AddWithValue("@price", line.UnitPriceCents);
+                    c.Parameters.AddWithValue("@amount", line.AmountCents);
+                    c.Parameters.AddWithValue("@percent", line.CommissionPercent);
+                    c.Parameters.AddWithValue("@commission", line.CommissionCents);
+                });
+
+                if (line.Kind == "producto")
+                {
+                    Database.Exec(connection, "UPDATE products SET stock = stock - @qty WHERE id = @id;", c =>
+                    {
+                        c.Parameters.AddWithValue("@qty", line.Quantity);
+                        c.Parameters.AddWithValue("@id", line.ReferenceId);
+                    });
+                }
+            }
+
+            if (request.AppointmentId is { } appointmentId)
+            {
+                Database.Exec(connection,
+                    "UPDATE appointments SET status = 'atendido' WHERE id = @id;", c =>
+                    {
+                        c.Parameters.AddWithValue("@id", appointmentId);
+                    });
+            }
+
+            Database.Commit(connection);
+            return ReadSale(connection, saleId)
+                ?? throw new InvalidOperationException("La venta se guardó pero no se pudo leer.");
+        }
+        catch
+        {
+            Database.Rollback(connection);
+            throw;
+        }
+    }
+
+    public IReadOnlyList<SaleView> Sales(string date)
+    {
+        var day = ParseDate(date);
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id FROM sales
+            WHERE created_at >= @from AND created_at < @to
+            ORDER BY id DESC;
+            """;
+        command.Parameters.AddWithValue("@from", day.ToString("yyyy-MM-dd") + " 00:00:00");
+        command.Parameters.AddWithValue("@to", day.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00");
+        using var reader = command.ExecuteReader();
+        var ids = new List<int>();
+        while (reader.Read()) ids.Add(reader.GetInt32(0));
+        return ids.Select(id => ReadSale(connection, id)!).ToList();
+    }
+
+    public DashboardView Dashboard(string date)
+    {
+        var day = ParseDate(date);
+        using var connection = _db.Open();
+        var summary = ReadCash(connection, day);
+        var appointments = ReadAppointments(connection, day.ToString("yyyy-MM-dd"));
+
+        return new DashboardView(
+            day.ToString("yyyy-MM-dd"),
+            summary.CashSalesCents + summary.CardSalesCents + summary.TransferSalesCents,
+            Database.ScalarLong(connection, """
+                SELECT COALESCE(SUM(commission_cents), 0) FROM sales
+                WHERE status = 'pagada' AND created_at >= @from AND created_at < @to;
+                """, c =>
+            {
+                c.Parameters.AddWithValue("@from", day.ToString("yyyy-MM-dd") + " 00:00:00");
+                c.Parameters.AddWithValue("@to", day.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00");
+            }),
+            summary.CashSalesCents,
+            summary.SalesCount,
+            appointments.Count(a => a.Status == "pendiente"),
+            appointments.Count(a => a.Status == "atendido"),
+            appointments.Where(a => a.Status == "pendiente").Take(5).ToList());
+    }
+
+    public IReadOnlyList<CommissionView> Commissions(string from, string to)
+    {
+        var start = ParseDate(from);
+        var end = ParseDate(to);
+        if (end < start) throw new ValidationException("La fecha final no puede ser menor a la inicial.");
+
+        using var connection = _db.Open();
+        var result = new List<CommissionView>();
+        foreach (var employee in Employees())
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT COALESCE(SUM(l.amount_cents), 0),
+                       COALESCE(SUM(CASE WHEN l.kind = 'servicio' THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(l.commission_cents), 0)
+                FROM sale_lines l
+                JOIN sales s ON s.id = l.sale_id
+                WHERE s.status = 'pagada'
+                  AND s.employee_id = @employee
+                  AND s.created_at >= @from AND s.created_at < @to;
+                """;
+            command.Parameters.AddWithValue("@employee", employee.Id);
+            command.Parameters.AddWithValue("@from", start.ToString("yyyy-MM-dd") + " 00:00:00");
+            command.Parameters.AddWithValue("@to", end.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00");
+            using var reader = command.ExecuteReader();
+            reader.Read();
+            var sales = reader.GetInt64(0);
+            var services = reader.GetInt32(1);
+            var commission = reader.GetInt64(2);
+            reader.Close();
+
+            var paid = Database.ScalarLong(connection, """
+                SELECT COALESCE(SUM(amount_cents), 0) FROM commission_payments
+                WHERE employee_id = @employee AND paid_at >= @from AND paid_at < @to;
+                """, c =>
+            {
+                c.Parameters.AddWithValue("@employee", employee.Id);
+                c.Parameters.AddWithValue("@from", start.ToString("yyyy-MM-dd") + " 00:00:00");
+                c.Parameters.AddWithValue("@to", end.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00");
+            });
+
+            var lastPaid = Database.ScalarText(connection,
+                "SELECT MAX(paid_at) FROM commission_payments WHERE employee_id = @employee;", c =>
+                {
+                    c.Parameters.AddWithValue("@employee", employee.Id);
+                });
+
+            result.Add(new CommissionView(
+                employee.Id, employee.Name, sales, services, commission, paid,
+                Math.Max(0, commission - paid), lastPaid));
+        }
+        return result;
+    }
+
+    public CommissionView PayCommission(CommissionPaymentRequest request)
+    {
+        var start = ParseDate(request.FromDate);
+        var end = ParseDate(request.ToDate);
+        if (end < start) throw new ValidationException("La fecha final no puede ser menor a la inicial.");
+
+        var report = Commissions(request.FromDate, request.ToDate)
+            .FirstOrDefault(c => c.EmployeeId == request.EmployeeId)
+            ?? throw new ValidationException("El empleado no existe.");
+        if (report.PendingCents <= 0)
+            throw new ValidationException("No hay comisión pendiente en ese periodo.");
+
+        using var connection = _db.Open();
+        Database.Exec(connection, """
+            INSERT INTO commission_payments (employee_id, from_date, to_date, amount_cents, paid_at)
+            VALUES (@employee, @from, @to, @amount, @now);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@employee", request.EmployeeId);
+            c.Parameters.AddWithValue("@from", start.ToString("yyyy-MM-dd"));
+            c.Parameters.AddWithValue("@to", end.ToString("yyyy-MM-dd"));
+            c.Parameters.AddWithValue("@amount", report.PendingCents);
+            c.Parameters.AddWithValue("@now", Timestamp());
+        });
+
+        return Commissions(request.FromDate, request.ToDate)
+            .First(c => c.EmployeeId == request.EmployeeId);
+    }
+
+    public CashSummary Cash(string date)
+    {
+        var day = ParseDate(date);
+        using var connection = _db.Open();
+        return ReadCash(connection, day);
+    }
+
+    public CashMovementView AddCashMovement(CashMovementRequest request)
+    {
+        var kind = (request.Kind ?? string.Empty).Trim().ToLowerInvariant();
+        if (!CashKinds.Contains(kind)) throw new ValidationException("El movimiento de caja no es válido.");
+        if (request.AmountCents <= 0) throw new ValidationException("El monto debe ser mayor a cero.");
+
+        using var connection = _db.Open();
+        Database.Exec(connection, """
+            INSERT INTO cash_movements (kind, amount_cents, reason, created_at)
+            VALUES (@kind, @amount, @reason, @now);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@kind", kind);
+            c.Parameters.AddWithValue("@amount", request.AmountCents);
+            c.Parameters.AddWithValue("@reason", request.Reason?.Trim() ?? string.Empty);
+            c.Parameters.AddWithValue("@now", Timestamp());
+        });
+
+        return new CashMovementView(
+            (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();"),
+            kind, request.AmountCents, request.Reason?.Trim() ?? string.Empty, Timestamp());
+    }
+
+    public CashClosingView CloseCash(string date, CashCloseRequest request)
+    {
+        var day = ParseDate(date);
+        if (request.CountedCents < 0) throw new ValidationException("El efectivo contado no puede ser negativo.");
+
+        using var connection = _db.Open();
+        var summary = ReadCash(connection, day);
+        if (summary.Closing is not null)
+            throw new ValidationException("Ese día ya tiene un corte cerrado.");
+
+        var difference = request.CountedCents - summary.ExpectedCents;
+        Database.Exec(connection, """
+            INSERT INTO cash_closings
+                (business_date, expected_cents, counted_cents, difference_cents, notes, created_at)
+            VALUES (@date, @expected, @counted, @difference, @notes, @now);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@date", day.ToString("yyyy-MM-dd"));
+            c.Parameters.AddWithValue("@expected", summary.ExpectedCents);
+            c.Parameters.AddWithValue("@counted", request.CountedCents);
+            c.Parameters.AddWithValue("@difference", difference);
+            c.Parameters.AddWithValue("@notes", request.Notes?.Trim() ?? string.Empty);
+            c.Parameters.AddWithValue("@now", Timestamp());
+        });
+
+        return new CashClosingView(
+            (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();"),
+            day.ToString("yyyy-MM-dd"), summary.ExpectedCents, request.CountedCents,
+            difference, request.Notes?.Trim() ?? string.Empty, Timestamp());
+    }
+
+    public IReadOnlyList<CashClosingView> Closings(int limit = 10)
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, business_date, expected_cents, counted_cents, difference_cents, notes, created_at
+            FROM cash_closings ORDER BY business_date DESC LIMIT @limit;
+            """;
+        command.Parameters.AddWithValue("@limit", Math.Clamp(limit, 1, 100));
+        using var reader = command.ExecuteReader();
+        var list = new List<CashClosingView>();
+        while (reader.Read())
+        {
+            list.Add(new CashClosingView(
+                reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2),
+                reader.GetInt64(3), reader.GetInt64(4), reader.GetString(5), reader.GetString(6)));
+        }
+        return list;
+    }
+
+    public IReadOnlyList<CashMovementView> CashMovements(string date)
+    {
+        var day = ParseDate(date);
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, kind, amount_cents, reason, created_at FROM cash_movements
+            WHERE created_at >= @from AND created_at < @to ORDER BY id DESC;
+            """;
+        command.Parameters.AddWithValue("@from", day.ToString("yyyy-MM-dd") + " 00:00:00");
+        command.Parameters.AddWithValue("@to", day.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00");
+        using var reader = command.ExecuteReader();
+        var list = new List<CashMovementView>();
+        while (reader.Read())
+        {
+            list.Add(new CashMovementView(
+                reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2),
+                reader.GetString(3), reader.GetString(4)));
+        }
+        return list;
+    }
+
+    private CashSummary ReadCash(SqliteConnection connection, DateTime day)
+    {
+        var from = day.ToString("yyyy-MM-dd") + " 00:00:00";
+        var to = day.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00";
+
+        long Sales(string method) => Database.ScalarLong(connection, """
+            SELECT COALESCE(SUM(total_cents), 0) FROM sales
+            WHERE status = 'pagada' AND payment_method = @method
+              AND created_at >= @from AND created_at < @to;
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@method", method);
+            c.Parameters.AddWithValue("@from", from);
+            c.Parameters.AddWithValue("@to", to);
+        });
+
+        long Movements(string kind) => Database.ScalarLong(connection, """
+            SELECT COALESCE(SUM(amount_cents), 0) FROM cash_movements
+            WHERE kind = @kind AND created_at >= @from AND created_at < @to;
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@kind", kind);
+            c.Parameters.AddWithValue("@from", from);
+            c.Parameters.AddWithValue("@to", to);
+        });
+
+        var cash = Sales("efectivo");
+        var card = Sales("tarjeta");
+        var transfer = Sales("transferencia");
+        var fund = Movements("fondo");
+        var income = Movements("ingreso");
+        var expenses = Movements("gasto");
+        var withdrawals = Movements("retiro");
+        var expected = cash + fund + income - expenses - withdrawals;
+
+        var count = (int)Database.ScalarLong(connection, """
+            SELECT COUNT(*) FROM sales
+            WHERE status = 'pagada' AND created_at >= @from AND created_at < @to;
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@from", from);
+            c.Parameters.AddWithValue("@to", to);
+        });
+
+        CashClosingView? closing = null;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT id, business_date, expected_cents, counted_cents, difference_cents, notes, created_at
+                FROM cash_closings WHERE business_date = @date;
+                """;
+            command.Parameters.AddWithValue("@date", day.ToString("yyyy-MM-dd"));
+            using var reader = command.ExecuteReader();
+            if (reader.Read())
+            {
+                closing = new CashClosingView(
+                    reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2),
+                    reader.GetInt64(3), reader.GetInt64(4), reader.GetString(5), reader.GetString(6));
+            }
+        }
+
+        return new CashSummary(
+            day.ToString("yyyy-MM-dd"), cash, card, transfer, income, expenses,
+            withdrawals, expected, count, closing);
+    }
+
+    private static IReadOnlyList<AppointmentView> ReadAppointments(SqliteConnection connection, string day)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT a.id, a.employee_id, e.name, a.client_name, a.client_phone, a.service_id,
+                   COALESCE(s.name, ''), a.starts_at, a.status, a.notes
+            FROM appointments a
+            JOIN employees e ON e.id = a.employee_id
+            LEFT JOIN services s ON s.id = a.service_id
+            WHERE a.starts_at >= @from AND a.starts_at < @to
+            ORDER BY a.starts_at, a.id;
+            """;
+        command.Parameters.AddWithValue("@from", day + " 00:00:00");
+        command.Parameters.AddWithValue("@to", day + " 23:59:59");
+        using var reader = command.ExecuteReader();
+        var list = new List<AppointmentView>();
+        while (reader.Read())
+        {
+            list.Add(new AppointmentView(
+                reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2),
+                reader.GetString(3), reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetString(9)));
+        }
+        return list;
+    }
+
+    private static SaleView? ReadSale(SqliteConnection connection, int id)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.id, s.folio, s.employee_id, e.name, s.client_name, s.total_cents,
+                   s.commission_cents, s.payment_method, s.status, s.created_at
+            FROM sales s JOIN employees e ON e.id = s.employee_id
+            WHERE s.id = @id;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+
+        var sale = new SaleView(
+            reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3),
+            reader.GetString(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetString(7),
+            reader.GetString(8), reader.GetString(9), []);
+        reader.Close();
+
+        using var linesCommand = connection.CreateCommand();
+        linesCommand.CommandText = """
+            SELECT id, kind, reference_id, description, quantity, unit_price_cents,
+                   amount_cents, commission_percent, commission_cents
+            FROM sale_lines WHERE sale_id = @id ORDER BY id;
+            """;
+        linesCommand.Parameters.AddWithValue("@id", id);
+        using var linesReader = linesCommand.ExecuteReader();
+        var lines = new List<SaleLineView>();
+        while (linesReader.Read())
+        {
+            lines.Add(new SaleLineView(
+                linesReader.GetInt32(0), linesReader.GetString(1), linesReader.GetInt32(2),
+                linesReader.GetString(3), linesReader.GetInt32(4), linesReader.GetInt64(5),
+                linesReader.GetInt64(6), linesReader.GetInt32(7), linesReader.GetInt64(8)));
+        }
+
+        return sale with { Lines = lines };
+    }
+
+    private static (int Id, string Name, long Price, int CommissionPercent)? ReadService(
+        SqliteConnection connection, int id)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, name, price_cents, commission_percent FROM services
+            WHERE id = @id AND active = 1;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? (reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt32(3))
+            : null;
+    }
+
+    private static (int Id, string Name, long Price, int Stock, int CommissionPercent)? ReadProduct(
+        SqliteConnection connection, int id)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, name, price_cents, stock, commission_percent FROM products
+            WHERE id = @id AND active = 1;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? (reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt32(3), reader.GetInt32(4))
+            : null;
+    }
+
+    private static long Commission(long amount, int percent) => (amount * percent + 50) / 100;
+
+    private static int CheckPercent(int percent) =>
+        percent is >= 0 and <= 100
+            ? percent
+            : throw new ValidationException("La comisión debe estar entre 0 y 100.");
+
+    private static string Clean(string? value, string message)
+    {
+        var clean = value?.Trim() ?? string.Empty;
+        return clean.Length > 0 ? clean : throw new ValidationException(message);
+    }
+
+    private string Timestamp() => _now().ToString("yyyy-MM-dd HH:mm:ss");
+
+    private static DateTime ParseDate(string value)
+    {
+        if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date))
+        {
+            throw new ValidationException("La fecha debe tener el formato yyyy-MM-dd.");
+        }
+        return date;
+    }
+
+    private static DateTime ParseLocalDateTime(string value)
+    {
+        string[] formats = ["yyyy-MM-ddTHH:mm", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss"];
+        return DateTime.TryParseExact(value, formats, CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var date)
+            ? date
+            : throw new ValidationException("La fecha y hora del turno no son válidas.");
+    }
+
+    private sealed record PreparedLine(
+        string Kind, int ReferenceId, string Description, int Quantity,
+        long UnitPriceCents, int CommissionPercent)
+    {
+        public long AmountCents => UnitPriceCents * Quantity;
+        public long CommissionCents => Commission(AmountCents, CommissionPercent);
+    }
+}

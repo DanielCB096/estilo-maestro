@@ -1,0 +1,15 @@
+﻿bin/
+obj/
+artifacts/
+node_modules/
+dist/
+*.user
+*.db
+*.db-shm
+*.db-wal
+*.log
+.vs/
+TestResults/
+datos/
+*.pid
+src/EstiloService/wwwroot/

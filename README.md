@@ -1,0 +1,99 @@
+# Estilo Maestro
+
+Software local para barberías y estéticas: agenda, cobro, comisiones y corte de
+caja. Funciona **sin internet**, guarda todo en SQLite y usa el núcleo compartido
+de SistemaMaestro para licencia, respaldos y reporte de salud.
+
+## Qué resuelve
+
+- Turnos del día por empleado, con cliente y servicio.
+- Cobro en mostrador de servicios y productos, con ticket y folio.
+- Comisión automática por empleado y servicio, con liquidación por periodo.
+- Corte de caja con fondo, gastos, retiros y diferencia.
+- Respaldo verificado, licencia offline y `health.json` para el panel del dueño.
+
+## Reglas
+
+- **Dinero en centavos enteros** en la base y en la API.
+- La comisión se calcula por línea: servicio o producto, con su porcentaje.
+- Una venta es atómica: si falta stock o un dato, no se guarda nada.
+- Cobrar un turno lo marca como `atendido`.
+- Un día solo puede tener un corte cerrado.
+- La licencia **nunca bloquea**; solo avisa.
+
+## Cómo ejecutar
+
+```powershell
+# Dependencias del front
+cd EstiloFront
+npm install
+npm run build
+
+# Servicio en http://127.0.0.1:5190
+dotnet run --project src/EstiloService
+```
+
+Los datos van a `%LocalAppData%\EstiloMaestro\estilo.db`. Para usar otra carpeta:
+
+```powershell
+$env:Estilo__DatabasePath = "C:\datos\estilo.db"
+dotnet run --project src/EstiloService
+```
+
+Para desarrollo del front con recarga:
+
+```powershell
+# Terminal 1
+dotnet run --project src/EstiloService
+# Terminal 2
+cd EstiloFront
+npm run dev
+```
+
+El proxy de Vite manda `/api` al servicio local.
+
+## Publicar
+
+```powershell
+./publicar.ps1
+./iniciar.ps1
+```
+
+`publicar.ps1` compila el front y publica el servicio en `artifacts\publish`.
+
+## API
+
+| Ruta | Uso |
+|---|---|
+| `GET /api/dashboard?date=` | Resumen del día |
+| `GET/POST /api/appointments` | Agenda y alta de turnos |
+| `POST /api/appointments/{id}/status` | Atendido o cancelado |
+| `POST /api/sales` | Cobro atómico con comisión |
+| `GET /api/commissions?from=&to=` | Comisiones por empleado |
+| `POST /api/commissions/pay` | Liquidar un periodo |
+| `GET /api/cash?date=` | Resumen de caja |
+| `POST /api/cash/movements` | Fondo, ingreso, gasto o retiro |
+| `POST /api/cash/close?date=` | Cerrar el corte |
+| `GET /api/license`, `POST /api/license` | Estado e importación de licencia |
+| `GET /api/health`, `GET /api/health/report` | Salud de la instalación |
+| `POST /api/backup` | Respaldo verificado |
+
+## Estructura
+
+```text
+src/EstiloService   ASP.NET Core + SQLite + API + front compilado
+EstiloFront         React + Vite
+tests               pruebas de reglas de negocio
+third_party         SistemaMaestro.Core 0.4.0 (submódulo)
+```
+
+## Estado
+
+**0.1.0** — MVP con agenda, cobro, comisiones, caja, licencia, respaldo y salud.
+Pendiente: PIN para corte y liquidación, recordatorios, multi-estación, MSI y
+piloto con 4 preventas.
+
+## Privacidad
+
+Todo queda en el equipo del negocio. No hay nube, telemetría ni envío de datos.
+El reporte de salud no incluye clientes, ventas ni montos.

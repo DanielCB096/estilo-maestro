@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.1.0 — 2026-11-30
+
+- Agenda del día por empleado, con alta, atendido y cancelado.
+- Cobro atómico de servicios y productos, con folio y ticket.
+- Comisión por línea, reporte por periodo y liquidación.
+- Caja con fondo, ingresos, gastos, retiros y corte con diferencia.
+- Licencia offline, respaldo verificado y `health.json` publicados al panel.
+- 10 pruebas de reglas; núcleo 0.4.0.
