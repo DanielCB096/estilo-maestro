@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 2026-11-30
+
+- Quita CORS innecesario: el front se sirve desde el mismo origen y Vite usa proxy.
+
+
 ## 0.1.0 — 2026-11-30
 
 - Agenda del día por empleado, con alta, atendido y cancelado.
