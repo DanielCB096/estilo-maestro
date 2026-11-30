@@ -96,7 +96,8 @@ instala acompañado. No se publica en GitHub hasta completar la validación.
 | `GET /api/reports?from=&to=` | Reporte por periodo |
 | `GET /api/reports/export?from=&to=` | Reporte en CSV |
 | `GET/POST /api/appointments` | Agenda y alta de turnos |
-| `POST /api/appointments/{id}/status` | Atendido o cancelado |
+| `POST /api/appointments/{id}/status` | Atendido |
+| `POST /api/appointments/{id}/cancel` | Cancelar con motivo y responsable |
 | `POST /api/sales` | Cobro atómico con comisión |
 | `GET /api/commissions?from=&to=` | Comisiones por empleado |
 | `POST /api/commissions/pay` | Liquidar un periodo (PIN) |
@@ -107,7 +108,7 @@ instala acompañado. No se publica en GitHub hasta completar la validación.
 | `GET/POST /api/settings`, `POST /api/settings/pin` | Negocio y PIN |
 | `GET /api/license`, `POST /api/license` | Estado e importación de licencia |
 | `GET /api/health`, `GET /api/health/report` | Salud de la instalación |
-| `POST /api/backup` | Respaldo verificado |
+| `GET/POST /api/backup` | Último respaldo y respaldo manual |
 
 ## Estructura
 
@@ -129,9 +130,9 @@ imprimible está en `docs/validacion`:
 
 ## Estado
 
-**0.4.0** — configuración inicial, agenda, cobro, clientes con historial,
-comisiones, caja con PIN, reposición de stock, reportes por periodo y ticket
-térmico. Pendiente: recordatorios, multi-estación, instalador y piloto.
+**0.5.0** — configuración inicial, agenda sin empalmes, clientes con historial,
+cobro, comisiones, caja con PIN, reposición, reportes, cancelación con motivo y
+respaldo diario. Pendiente: propinas, recordatorios, multi-estación e instalador.
 
 ## Privacidad
 

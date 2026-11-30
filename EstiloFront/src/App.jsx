@@ -277,6 +277,7 @@ function LicenseBadge({ license }) {
 }
 
 function Agenda({ date, appointments, employees, services, clients, onReload, onCheckout, onGoToSettings, onError }) {
+  const [cancelForm, setCancelForm] = useState(null);
   const [form, setForm] = useState({
     employeeId: '',
     clientId: '',
@@ -334,6 +335,23 @@ function Agenda({ date, appointments, employees, services, clients, onReload, on
     }
   };
 
+  const cancel = async (event) => {
+    event.preventDefault();
+    try {
+      await api(`/appointments/${cancelForm.appointment.id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: cancelForm.reason,
+          cancelledBy: cancelForm.by,
+        }),
+      });
+      setCancelForm(null);
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
   const activeEmployees = employees.filter((e) => e.active);
   const activeServices = services.filter((s) => s.active);
 
@@ -363,6 +381,9 @@ function Agenda({ date, appointments, employees, services, clients, onReload, on
                 <strong>{appointment.clientName}</strong>
                 <span>{appointment.serviceName || 'Sin servicio'} · {appointment.employeeName}</span>
                 {appointment.notes && <small>{appointment.notes}</small>}
+                {appointment.status === 'cancelado' && appointment.cancelReason && (
+                  <small>Cancelado por {appointment.cancelledBy}: {appointment.cancelReason}</small>
+                )}
               </div>
               <div className="actions">
                 {appointment.status === 'pendiente' && (
@@ -371,8 +392,12 @@ function Agenda({ date, appointments, employees, services, clients, onReload, on
                     <button className="primary" onClick={() => onCheckout(appointment)}>Cobrar</button>
                   </>
                 )}
-                {appointment.status !== 'cancelado' && (
-                  <button className="ghost" onClick={() => setStatus(appointment.id, 'cancelado')}>
+                {appointment.status === 'pendiente' && (
+                  <button className="ghost" onClick={() => setCancelForm({
+                    appointment,
+                    reason: '',
+                    by: employees.find((e) => e.active)?.name ?? 'Dueño',
+                  })}>
                     Cancelar
                   </button>
                 )}
@@ -437,6 +462,29 @@ function Agenda({ date, appointments, employees, services, clients, onReload, on
           Guardar turno
         </button>
       </form>
+
+      {cancelForm && (
+        <div className="overlay" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={cancel}>
+            <div className="modal-head">
+              <h2>Cancelar turno</h2>
+              <button type="button" className="ghost" onClick={() => setCancelForm(null)}>Cerrar</button>
+            </div>
+            <p className="muted">
+              {cancelForm.appointment.clientName} · {timeOf(cancelForm.appointment.startsAt)}
+            </p>
+            <label>Motivo
+              <input value={cancelForm.reason}
+                onChange={(e) => setCancelForm({ ...cancelForm, reason: e.target.value })} required />
+            </label>
+            <label>¿Quién cancela?
+              <input value={cancelForm.by}
+                onChange={(e) => setCancelForm({ ...cancelForm, by: e.target.value })} required />
+            </label>
+            <button className="primary" type="submit">Cancelar turno</button>
+          </form>
+        </div>
+      )}
     </section>
   );
 }
@@ -1147,6 +1195,11 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
   const [service, setService] = useState({ name: '', price: '', commissionPercent: 40, durationMinutes: 30 });
   const [product, setProduct] = useState({ name: '', price: '', stock: 0, commissionPercent: 10 });
   const [stockForm, setStockForm] = useState(null);
+  const [lastBackup, setLastBackup] = useState(null);
+
+  useEffect(() => {
+    api('/backup').then(setLastBackup).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (settings?.businessName) setBusinessName(settings.businessName);
@@ -1208,6 +1261,7 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
   const backup = async () => {
     try {
       const info = await api('/backup', { method: 'POST' });
+      setLastBackup(info);
       onNotice(`Respaldo creado: ${info.path}`);
     } catch (problem) {
       onError(problem);
@@ -1327,7 +1381,13 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
           <p className="muted">Copia consistente de la base con verificación de integridad.</p>
           <button className="primary" onClick={backup}>Crear respaldo ahora</button>
           <p className="muted">
-            El reporte de salud y el estado se publican para el panel del dueño.
+            Último respaldo: {lastBackup
+              ? new Date(lastBackup.createdAt).toLocaleString('es-MX')
+              : 'sin respaldos'}
+          </p>
+          <p className="muted">
+            Se crea uno automáticamente al abrir si no hay uno del día.
+            El reporte de salud se publica para el panel del dueño.
           </p>
         </div>
       </div>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — 2026-11-30
+
+- Respaldo automático diario al abrir; no duplica el del mismo día.
+- Validación de empalme de turnos por empleado según la duración del servicio.
+- Cancelar turno exige motivo y quién cancela; queda visible en la agenda.
+- Esquema v4; 30 pruebas.
+
+
 ## 0.4.0 — 2026-11-30
 
 - Clientes con teléfono, notas, visitas, total y historial de ventas.

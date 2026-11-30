@@ -30,6 +30,8 @@ public static class Endpoints
 
         api.MapGet("/health/report", (HealthReportService health) => Results.Ok(health.Write()));
 
+        api.MapGet("/backup", (BackupService backups) => Results.Ok(backups.Latest()));
+
         api.MapPost("/backup", (BackupService backups, HealthReportService health) =>
         {
             var info = backups.Create();
@@ -105,6 +107,9 @@ public static class Endpoints
                 salon.SetAppointmentStatus(id, request.Status);
                 return Results.NoContent();
             });
+        api.MapPost("/appointments/{id:int}/cancel",
+            (int id, AppointmentCancelRequest request, SalonService salon) =>
+            Results.Ok(salon.CancelAppointment(id, request)));
 
         api.MapGet("/sales", (string? date, SalonService salon) =>
             Results.Ok(salon.Sales(date ?? Today())));

@@ -1,6 +1,6 @@
 # MVP de Estilo Maestro
 
-**Versión:** 0.4.0
+**Versión:** 0.5.0
 **Fecha:** 2026-11-30
 **Alcance:** barberías y estéticas con 4–8 estaciones y PC en recepción.
 
@@ -47,6 +47,16 @@
 - Se imprime desde el navegador con `Ctrl+P` o el botón Imprimir.
 - Las ventas del día se pueden reimprimir desde Caja.
 
+## Agenda
+
+- No permite dos turnos empalmados del mismo empleado; usa la duración del servicio.
+- Cancelar exige motivo y responsable; el turno libera el horario.
+
+## Respaldo
+
+- Al abrir se crea un respaldo si no hay uno del día.
+- El respaldo manual sigue disponible; ambos se verifican.
+
 ## Clientes
 
 - Alta con nombre, teléfono y notas; el teléfono no se repite.
@@ -79,7 +89,7 @@
 - El turno exige un servicio activo.
 - Ajustes muestra estados vacíos en empleados, servicios y productos.
 
-## Pendiente para 0.5.0
+## Pendiente para 0.6.0
 
 - Recordatorio local de turnos (sin API de WhatsApp).
 - Varias estaciones en la misma PC o tablet, sin nube.

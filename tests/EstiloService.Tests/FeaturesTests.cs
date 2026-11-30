@@ -97,4 +97,95 @@ public sealed class FeaturesTests : IDisposable
         Assert.Contains("250.00", csv);
         Assert.Contains("Dia,Tickets,Ventas", csv);
     }
+
+    [Fact]
+    public void RespaldoDiario_SeCreaUnaVezPorDia()
+    {
+        var now = new DateTime(2026, 11, 30, 10, 0, 0);
+        var backups = new BackupService(_f.Db, Path.Combine(_f.Directory, "backups-diarios"), () => now);
+
+        var first = backups.EnsureDaily();
+        var second = backups.EnsureDaily();
+
+        Assert.NotNull(first);
+        Assert.Null(second);
+
+        now = now.AddDays(1);
+        var nextDay = backups.EnsureDaily();
+        Assert.NotNull(nextDay);
+        Assert.NotEqual(first!.Path, nextDay!.Path);
+    }
+
+    [Fact]
+    public void Turno_Empalmado_SeRechaza()
+    {
+        _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Ana", "555", 1, "2026-12-10T10:00", ""));
+
+        Assert.Throws<ValidationException>(() => _f.Salon.AddAppointment(
+            new AppointmentRequest(1, "Luis", "555", 1, "2026-12-10T10:15", "")));
+        Assert.Throws<ValidationException>(() => _f.Salon.AddAppointment(
+            new AppointmentRequest(1, "Luis", "555", 1, "2026-12-10T09:45", "")));
+
+        var next = _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Luis", "555", 1, "2026-12-10T10:30", ""));
+        var other = _f.Salon.AddAppointment(new AppointmentRequest(
+            2, "Pedro", "555", 1, "2026-12-10T10:15", ""));
+
+        Assert.Equal("pendiente", next.Status);
+        Assert.Equal(2, other.EmployeeId);
+    }
+
+    [Fact]
+    public void TurnoCancelado_LiberaElHorario()
+    {
+        var appointment = _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Ana", "555", 1, "2026-12-11T10:00", ""));
+
+        _f.Salon.CancelAppointment(appointment.Id, new AppointmentCancelRequest("Avisó que no viene", "Daniel"));
+
+        var replacement = _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Luis", "555", 1, "2026-12-11T10:15", ""));
+        Assert.Equal("pendiente", replacement.Status);
+    }
+
+    [Fact]
+    public void Cancelar_GuardaMotivoYQuien()
+    {
+        var appointment = _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Ana", "555", 1, "2026-12-12T10:00", ""));
+
+        var cancelled = _f.Salon.CancelAppointment(appointment.Id,
+            new AppointmentCancelRequest("Se enfermó", "Daniel"));
+
+        Assert.Equal("cancelado", cancelled.Status);
+        Assert.Equal("Se enfermó", cancelled.CancelReason);
+        Assert.Equal("Daniel", cancelled.CancelledBy);
+        Assert.NotNull(cancelled.CancelledAt);
+        Assert.Throws<ValidationException>(() => _f.Salon.CancelAppointment(appointment.Id,
+            new AppointmentCancelRequest("Otra vez", "Daniel")));
+    }
+
+    [Fact]
+    public void Cancelar_SinMotivoOQuien_NoPermite()
+    {
+        var appointment = _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Ana", "555", 1, "2026-12-13T10:00", ""));
+
+        Assert.Throws<ValidationException>(() => _f.Salon.CancelAppointment(appointment.Id,
+            new AppointmentCancelRequest("", "Daniel")));
+        Assert.Throws<ValidationException>(() => _f.Salon.CancelAppointment(appointment.Id,
+            new AppointmentCancelRequest("Motivo", "")));
+    }
+
+    [Fact]
+    public void TurnoAtendido_NoSeCancela()
+    {
+        var appointment = _f.Salon.AddAppointment(new AppointmentRequest(
+            1, "Ana", "555", 1, "2026-12-14T10:00", ""));
+        _f.Salon.SetAppointmentStatus(appointment.Id, "atendido");
+
+        Assert.Throws<ValidationException>(() => _f.Salon.CancelAppointment(appointment.Id,
+            new AppointmentCancelRequest("Motivo", "Daniel")));
+    }
 }

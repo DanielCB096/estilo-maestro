@@ -413,11 +413,26 @@ public sealed class SalonService
         if (request.ServiceId is not { } serviceId)
             throw new ValidationException("Elige un servicio para el turno.");
 
-        var serviceName = Database.ScalarText(connection,
-            "SELECT name FROM services WHERE id = @id AND active = 1;", c =>
-            {
-                c.Parameters.AddWithValue("@id", serviceId);
-            }) ?? throw new ValidationException("El servicio no existe o está inactivo.");
+        var service = ReadService(connection, serviceId)
+            ?? throw new ValidationException("El servicio no existe o está inactivo.");
+        var serviceName = service.Name;
+        var startText = starts.ToString("yyyy-MM-dd HH:mm:ss");
+        var endText = starts.AddMinutes(service.DurationMinutes).ToString("yyyy-MM-dd HH:mm:ss");
+
+        var overlap = Database.ScalarInt(connection, """
+            SELECT COUNT(*) FROM appointments a
+            LEFT JOIN services s ON s.id = a.service_id
+            WHERE a.employee_id = @employee AND a.status <> 'cancelado'
+              AND a.starts_at < @end
+              AND datetime(a.starts_at, '+' || COALESCE(s.duration_minutes, 30) || ' minutes') > @start;
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@employee", request.EmployeeId);
+            c.Parameters.AddWithValue("@start", startText);
+            c.Parameters.AddWithValue("@end", endText);
+        });
+        if (overlap > 0)
+            throw new ValidationException($"Ese horario se empalma con otro turno de {employee}.");
 
         Database.Exec(connection, """
             INSERT INTO appointments
@@ -430,7 +445,7 @@ public sealed class SalonService
             c.Parameters.AddWithValue("@clientId", (object?)request.ClientId ?? DBNull.Value);
             c.Parameters.AddWithValue("@phone", request.ClientPhone?.Trim() ?? string.Empty);
             c.Parameters.AddWithValue("@service", serviceId);
-            c.Parameters.AddWithValue("@starts", starts.ToString("yyyy-MM-dd HH:mm:ss"));
+            c.Parameters.AddWithValue("@starts", startText);
             c.Parameters.AddWithValue("@notes", request.Notes?.Trim() ?? string.Empty);
             c.Parameters.AddWithValue("@now", Timestamp());
         });
@@ -446,7 +461,9 @@ public sealed class SalonService
     public void SetAppointmentStatus(int id, string status)
     {
         var clean = (status ?? string.Empty).Trim().ToLowerInvariant();
-        if (!AppointmentStatuses.Contains(clean))
+        if (clean == "cancelado")
+            throw new ValidationException("Para cancelar un turno indica el motivo y quién cancela.");
+        if (clean is not ("pendiente" or "atendido"))
             throw new ValidationException("El estado del turno no es válido.");
 
         using var connection = _db.Open();
@@ -459,6 +476,44 @@ public sealed class SalonService
                 affected = c.ExecuteNonQuery();
             });
         if (affected == 0) throw new NotFoundException("El turno no existe.");
+    }
+
+    public AppointmentView CancelAppointment(int id, AppointmentCancelRequest request)
+    {
+        var reason = Clean(request.Reason, "El motivo de cancelación es obligatorio.");
+        var by = Clean(request.CancelledBy, "Indica quién cancela el turno.");
+
+        using var connection = _db.Open();
+        var status = Database.ScalarText(connection, "SELECT status FROM appointments WHERE id = @id;", c =>
+        {
+            c.Parameters.AddWithValue("@id", id);
+        }) ?? throw new NotFoundException("El turno no existe.");
+
+        if (status == "atendido")
+            throw new ValidationException("Un turno atendido no se cancela; anula la venta si hace falta.");
+        if (status == "cancelado")
+            throw new ValidationException("El turno ya está cancelado.");
+
+        var startsAt = Database.ScalarText(connection,
+            "SELECT starts_at FROM appointments WHERE id = @id;", c =>
+            {
+                c.Parameters.AddWithValue("@id", id);
+            })!;
+
+        Database.Exec(connection, """
+            UPDATE appointments
+            SET status = 'cancelado', cancel_reason = @reason,
+                cancelled_by = @by, cancelled_at = @now
+            WHERE id = @id;
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@reason", reason);
+            c.Parameters.AddWithValue("@by", by);
+            c.Parameters.AddWithValue("@now", Timestamp());
+            c.Parameters.AddWithValue("@id", id);
+        });
+
+        return ReadAppointments(connection, startsAt[..10]).First(a => a.Id == id);
     }
 
     public SaleView CreateSale(SaleRequest request)
@@ -958,7 +1013,8 @@ public sealed class SalonService
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT a.id, a.employee_id, e.name, a.client_name, a.client_phone, a.service_id,
-                   COALESCE(s.name, ''), a.starts_at, a.status, a.notes, a.client_id
+                   COALESCE(s.name, ''), a.starts_at, a.status, a.notes, a.client_id,
+                   a.cancel_reason, a.cancelled_by, a.cancelled_at
             FROM appointments a
             JOIN employees e ON e.id = a.employee_id
             LEFT JOIN services s ON s.id = a.service_id
@@ -976,7 +1032,9 @@ public sealed class SalonService
                 reader.GetString(3), reader.GetString(4),
                 reader.IsDBNull(5) ? null : reader.GetInt32(5),
                 reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetString(9),
-                reader.IsDBNull(10) ? null : reader.GetInt32(10)));
+                reader.IsDBNull(10) ? null : reader.GetInt32(10),
+                reader.GetString(11), reader.GetString(12),
+                reader.IsDBNull(13) ? null : reader.GetString(13)));
         }
         return list;
     }
@@ -1020,18 +1078,18 @@ public sealed class SalonService
         return sale with { Lines = lines };
     }
 
-    private static (int Id, string Name, long Price, int CommissionPercent)? ReadService(
+    private static (int Id, string Name, long Price, int CommissionPercent, int DurationMinutes)? ReadService(
         SqliteConnection connection, int id)
     {
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, name, price_cents, commission_percent FROM services
+            SELECT id, name, price_cents, commission_percent, duration_minutes FROM services
             WHERE id = @id AND active = 1;
             """;
         command.Parameters.AddWithValue("@id", id);
         using var reader = command.ExecuteReader();
         return reader.Read()
-            ? (reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt32(3))
+            ? (reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt32(3), reader.GetInt32(4))
             : null;
     }
 

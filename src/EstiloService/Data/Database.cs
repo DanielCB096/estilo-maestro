@@ -8,7 +8,7 @@ namespace EstiloService.Data;
 /// </summary>
 public sealed class Database
 {
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     public Database(string path)
     {
@@ -212,6 +212,15 @@ public sealed class Database
                     );
                     CREATE INDEX idx_stock_product ON stock_movements(product_id);
                     CREATE INDEX idx_stock_created ON stock_movements(created_at);
+                    """);
+            }
+
+            if (version < 4)
+            {
+                Exec(connection, """
+                    ALTER TABLE appointments ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE appointments ADD COLUMN cancelled_by TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE appointments ADD COLUMN cancelled_at TEXT NULL;
                     """);
             }
 

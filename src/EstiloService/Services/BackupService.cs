@@ -13,22 +13,42 @@ public sealed class BackupService
 {
     private readonly Data.Database _db;
     private readonly string _directory;
+    private readonly Func<DateTime> _now;
 
-    public BackupService(Data.Database db, string? directory = null)
+    public BackupService(Data.Database db, string? directory = null, Func<DateTime>? now = null)
     {
         _db = db;
         _directory = directory ?? Path.Combine(Path.GetDirectoryName(db.Path)!, "backups");
+        _now = now ?? (() => DateTime.Now);
+    }
+
+    /// <summary>
+    /// Crea un respaldo solo si todavía no hay uno del día. Devuelve null si ya
+    /// existe el respaldo de hoy.
+    /// </summary>
+    public BackupInfo? EnsureDaily()
+    {
+        var latest = Latest();
+        if (latest is not null &&
+            DateTime.TryParse(latest.CreatedAt, out var created) &&
+            created.Date == _now().Date)
+        {
+            return null;
+        }
+
+        return Create();
     }
 
     public BackupInfo Create()
     {
         Directory.CreateDirectory(_directory);
-        var name = $"estilo-{DateTime.Now:yyyyMMdd-HHmmss}.db";
+        var stamp = _now().ToString("yyyyMMdd-HHmmss");
+        var name = $"estilo-{stamp}.db";
         var path = Path.Combine(_directory, name);
         var suffix = 1;
         while (File.Exists(path))
         {
-            path = Path.Combine(_directory, $"estilo-{DateTime.Now:yyyyMMdd-HHmmss}-{suffix++}.db");
+            path = Path.Combine(_directory, $"estilo-{stamp}-{suffix++}.db");
         }
 
         _db.BackupTo(path);

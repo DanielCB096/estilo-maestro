@@ -19,7 +19,10 @@ public sealed record AppointmentView(
     string StartsAt,
     string Status,
     string Notes,
-    int? ClientId = null);
+    int? ClientId = null,
+    string CancelReason = "",
+    string CancelledBy = "",
+    string? CancelledAt = null);
 
 public sealed record SaleLineView(
     int Id,
@@ -138,6 +141,8 @@ public sealed record AppointmentRequest(
     int? ClientId = null);
 
 public sealed record AppointmentStatusRequest(string Status);
+
+public sealed record AppointmentCancelRequest(string? Reason, string? CancelledBy);
 
 public sealed record SaleLineRequest(string Kind, int ReferenceId, int Quantity);
 

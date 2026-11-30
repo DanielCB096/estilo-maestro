@@ -73,12 +73,15 @@ if (File.Exists(database.Path) && new FileInfo(database.Path).Length > 0)
 {
     try
     {
-        var backup = backups.Create();
-        logger.LogInformation("Copia de arranque: {Path}", backup.Path);
+        var daily = backups.EnsureDaily();
+        if (daily is not null)
+            logger.LogInformation("Respaldo del día: {Path}", daily.Path);
+        else
+            logger.LogInformation("Ya existe un respaldo de hoy.");
     }
     catch (Exception ex)
     {
-        logger.LogWarning(ex, "No se pudo crear la copia de arranque.");
+        logger.LogWarning(ex, "No se pudo crear el respaldo diario.");
     }
 }
 
