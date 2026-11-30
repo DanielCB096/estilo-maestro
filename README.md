@@ -89,7 +89,7 @@ third_party         SistemaMaestro.Core 0.4.0 (submódulo)
 
 ## Estado
 
-**0.1.0** — MVP con agenda, cobro, comisiones, caja, licencia, respaldo y salud.
+**0.1.1** — MVP con agenda, cobro, comisiones, caja, licencia, respaldo y salud.
 Pendiente: PIN para corte y liquidación, recordatorios, multi-estación, MSI y
 piloto con 4 preventas.
 
