@@ -8,7 +8,7 @@ namespace EstiloService.Data;
 /// </summary>
 public sealed class Database
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     public Database(string path)
     {
@@ -183,6 +183,35 @@ public sealed class Database
                         key TEXT PRIMARY KEY,
                         value TEXT NOT NULL
                     );
+                    """);
+            }
+
+            if (version < 3)
+            {
+                Exec(connection, """
+                    CREATE TABLE clients (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name TEXT NOT NULL,
+                        phone TEXT NOT NULL DEFAULT '',
+                        phone_digits TEXT NOT NULL DEFAULT '',
+                        notes TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE UNIQUE INDEX idx_clients_phone ON clients(phone_digits) WHERE phone_digits <> '';
+
+                    ALTER TABLE appointments ADD COLUMN client_id INTEGER;
+                    ALTER TABLE sales ADD COLUMN client_id INTEGER;
+
+                    CREATE TABLE stock_movements (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        product_id INTEGER NOT NULL REFERENCES products(id),
+                        quantity INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX idx_stock_product ON stock_movements(product_id);
+                    CREATE INDEX idx_stock_created ON stock_movements(created_at);
                     """);
             }
 

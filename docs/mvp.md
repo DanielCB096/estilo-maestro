@@ -1,6 +1,6 @@
 # MVP de Estilo Maestro
 
-**Versión:** 0.3.1
+**Versión:** 0.4.0
 **Fecha:** 2026-11-30
 **Alcance:** barberías y estéticas con 4–8 estaciones y PC en recepción.
 
@@ -47,6 +47,25 @@
 - Se imprime desde el navegador con `Ctrl+P` o el botón Imprimir.
 - Las ventas del día se pueden reimprimir desde Caja.
 
+## Clientes
+
+- Alta con nombre, teléfono y notas; el teléfono no se repite.
+- Búsqueda por nombre o teléfono sin acentos.
+- Historial con turnos, visitas pagadas, total y últimas ventas.
+- Turnos y ventas se ligan al cliente; el nombre se toma del registro.
+
+## Inventario
+
+- Reposición con cantidad y motivo; queda movimiento de stock.
+- Venta descuenta stock y registra el movimiento.
+- Aviso de stock bajo cuando quedan 3 o menos.
+
+## Reportes
+
+- Rango de fechas con totales, ticket promedio y métodos de pago.
+- Desglose por empleado, servicio y día.
+- Exportación CSV.
+
 ## Núcleo
 
 - Licencia offline RSA-PSS para el producto `estilo`; nunca bloquea.
@@ -60,7 +79,7 @@
 - El turno exige un servicio activo.
 - Ajustes muestra estados vacíos en empleados, servicios y productos.
 
-## Pendiente para 0.4.0
+## Pendiente para 0.5.0
 
 - Recordatorio local de turnos (sin API de WhatsApp).
 - Varias estaciones en la misma PC o tablet, sin nube.

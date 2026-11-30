@@ -59,6 +59,7 @@ export default function App() {
   const [employees, setEmployees] = useState([]);
   const [services, setServices] = useState([]);
   const [products, setProducts] = useState([]);
+  const [clients, setClients] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [dashboard, setDashboard] = useState(null);
   const [license, setLicense] = useState(null);
@@ -80,14 +81,16 @@ export default function App() {
 
   const loadCatalog = async () => {
     try {
-      const [staff, catalog, shop] = await Promise.all([
+      const [staff, catalog, shop, people] = await Promise.all([
         api('/employees'),
         api('/services'),
         api('/products'),
+        api('/clients'),
       ]);
       setEmployees(staff);
       setServices(catalog);
       setProducts(shop);
+      setClients(people);
     } catch (problem) {
       report(problem);
     }
@@ -168,8 +171,10 @@ export default function App() {
         {[
           ['agenda', 'Agenda'],
           ['cobrar', 'Cobrar'],
+          ['clientes', 'Clientes'],
           ['comisiones', 'Comisiones'],
           ['caja', 'Caja'],
+          ['reportes', 'Reportes'],
           ['ajustes', 'Ajustes'],
         ].map(([id, label]) => (
           <button
@@ -191,6 +196,7 @@ export default function App() {
           appointments={appointments}
           employees={employees}
           services={services}
+          clients={clients}
           onReload={loadDay}
           onCheckout={checkout}
           onGoToSettings={() => setTab('ajustes')}
@@ -203,11 +209,16 @@ export default function App() {
           employees={employees}
           services={services}
           products={products}
+          clients={clients}
           prefill={prefill}
           onDone={finishedSale}
           onGoToSettings={() => setTab('ajustes')}
           onError={report}
         />
+      )}
+
+      {tab === 'clientes' && (
+        <Clientes clients={clients} onReload={loadCatalog} onError={report} onNotice={celebrate} />
       )}
 
       {tab === 'comisiones' && (
@@ -224,6 +235,10 @@ export default function App() {
           onError={report}
           onNotice={celebrate}
         />
+      )}
+
+      {tab === 'reportes' && (
+        <Reportes onError={report} />
       )}
 
       {tab === 'ajustes' && (
@@ -261,9 +276,10 @@ function LicenseBadge({ license }) {
   );
 }
 
-function Agenda({ date, appointments, employees, services, onReload, onCheckout, onGoToSettings, onError }) {
+function Agenda({ date, appointments, employees, services, clients, onReload, onCheckout, onGoToSettings, onError }) {
   const [form, setForm] = useState({
     employeeId: '',
+    clientId: '',
     clientName: '',
     clientPhone: '',
     serviceId: '',
@@ -291,6 +307,7 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
         method: 'POST',
         body: JSON.stringify({
           employeeId: Number(form.employeeId),
+          clientId: form.clientId ? Number(form.clientId) : null,
           clientName: form.clientName,
           clientPhone: form.clientPhone,
           serviceId: form.serviceId ? Number(form.serviceId) : null,
@@ -298,7 +315,7 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
           notes: form.notes,
         }),
       });
-      setForm((current) => ({ ...current, clientName: '', clientPhone: '', notes: '' }));
+      setForm((current) => ({ ...current, clientId: '', clientName: '', clientPhone: '', notes: '' }));
       onReload();
     } catch (problem) {
       onError(problem);
@@ -367,11 +384,29 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
 
       <form className="panel" onSubmit={submit}>
         <h2>Nuevo turno</h2>
+        <label>Cliente registrado (opcional)
+          <select value={form.clientId} onChange={(e) => {
+            const client = clients.find((c) => c.id === Number(e.target.value));
+            setForm({
+              ...form,
+              clientId: e.target.value,
+              clientName: client?.name ?? '',
+              clientPhone: client?.phone ?? form.clientPhone,
+            });
+          }}>
+            <option value="">Ocasional / nuevo</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>{client.name} · {client.phone || 'sin teléfono'}</option>
+            ))}
+          </select>
+        </label>
         <label>Cliente
-          <input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} required />
+          <input value={form.clientName} disabled={!!form.clientId}
+            onChange={(e) => setForm({ ...form, clientName: e.target.value })} required />
         </label>
         <label>Teléfono
-          <input value={form.clientPhone} onChange={(e) => setForm({ ...form, clientPhone: e.target.value })} />
+          <input value={form.clientPhone} disabled={!!form.clientId}
+            onChange={(e) => setForm({ ...form, clientPhone: e.target.value })} />
         </label>
         <div className="two-fields">
           <label>Empleado
@@ -406,8 +441,9 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
   );
 }
 
-function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings, onError }) {
+function Cobrar({ employees, services, products, clients, prefill, onDone, onGoToSettings, onError }) {
   const [employeeId, setEmployeeId] = useState('');
+  const [clientId, setClientId] = useState('');
   const [clientName, setClientName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
   const [lines, setLines] = useState([]);
@@ -416,6 +452,7 @@ function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings
   useEffect(() => {
     if (prefill) {
       setEmployeeId(String(prefill.employeeId));
+      setClientId(prefill.clientId ? String(prefill.clientId) : '');
       setClientName(prefill.clientName);
       setAppointmentId(prefill.id);
       if (prefill.serviceId) {
@@ -473,6 +510,7 @@ function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings
         method: 'POST',
         body: JSON.stringify({
           employeeId: Number(employeeId),
+          clientId: clientId ? Number(clientId) : null,
           clientName,
           paymentMethod,
           appointmentId,
@@ -484,6 +522,7 @@ function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings
         }),
       });
       setLines([]);
+      setClientId('');
       setClientName('');
       setAppointmentId(null);
       onDone(sale);
@@ -539,8 +578,21 @@ function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings
             </select>
           </label>
         </div>
+        <label>Cliente registrado (opcional)
+          <select value={clientId} onChange={(e) => {
+            const client = clients.find((c) => c.id === Number(e.target.value));
+            setClientId(e.target.value);
+            setClientName(client?.name ?? '');
+          }}>
+            <option value="">Ocasional / nuevo</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>{client.name} · {client.phone || 'sin teléfono'}</option>
+            ))}
+          </select>
+        </label>
         <label>Cliente (opcional)
-          <input value={clientName} onChange={(e) => setClientName(e.target.value)} />
+          <input value={clientName} disabled={!!clientId}
+            onChange={(e) => setClientName(e.target.value)} />
         </label>
         <button className="primary" disabled={lines.length === 0} onClick={submit}>Cobrar {money(total)}</button>
       </div>
@@ -572,6 +624,126 @@ function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings
           ))}
         </div>
       </div>
+    </section>
+  );
+}
+
+function Clientes({ clients, onReload, onError, onNotice }) {
+  const [search, setSearch] = useState('');
+  const [form, setForm] = useState({ name: '', phone: '', notes: '' });
+  const [history, setHistory] = useState(null);
+
+  const fold = (value) => (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  const digits = (value) => (value || '').replace(/\D/g, '');
+
+  const visible = clients.filter((client) =>
+    fold(client.name).includes(fold(search)) ||
+    (digits(search).length > 0 && digits(client.phone).includes(digits(search))));
+
+  const add = async (event) => {
+    event.preventDefault();
+    try {
+      await api('/clients', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setForm({ name: '', phone: '', notes: '' });
+      onNotice('Cliente agregado.');
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const openHistory = async (id) => {
+    try {
+      setHistory(await api(`/clients/${id}`));
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  return (
+    <section className="grid two">
+      <div className="panel">
+        <h2>Clientes</h2>
+        <div className="filters">
+          <label>Buscar
+            <input value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nombre o teléfono" />
+          </label>
+        </div>
+        {visible.length === 0 && (
+          <p className="muted">
+            {clients.length === 0
+              ? 'Todavía no hay clientes. Agrega el primero a la derecha.'
+              : 'Sin coincidencias.'}
+          </p>
+        )}
+        <div className="list">
+          {visible.map((client) => (
+            <article key={client.id} className="row">
+              <div className="grow">
+                <strong>{client.name}</strong>
+                <span>{client.phone || 'Sin teléfono'} · {client.visits} visitas · {money(client.totalCents)}</span>
+                {client.lastVisit && <small>Última: {client.lastVisit.slice(0, 10)}</small>}
+              </div>
+              <button onClick={() => openHistory(client.id)}>Historial</button>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <form className="panel" onSubmit={add}>
+        <h2>Nuevo cliente</h2>
+        <label>Nombre
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+        </label>
+        <label>Teléfono
+          <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </label>
+        <label>Notas
+          <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            placeholder="Preferencias, alergias, horario" />
+        </label>
+        <button className="primary" type="submit">Guardar cliente</button>
+      </form>
+
+      {history && (
+        <div className="overlay" role="dialog" aria-modal="true">
+          <div className="modal wide">
+            <div className="modal-head">
+              <h2>{history.client.name}</h2>
+              <button className="ghost" onClick={() => setHistory(null)}>Cerrar</button>
+            </div>
+            <p className="muted">
+              {history.client.phone || 'Sin teléfono'} · {history.appointments} turnos ·{' '}
+              {history.client.visits} visitas pagadas · {money(history.client.totalCents)}
+            </p>
+            {history.client.notes && <p className="muted">{history.client.notes}</p>}
+            <table>
+              <thead>
+                <tr><th>Fecha</th><th>Folio</th><th>Método</th><th>Total</th></tr>
+              </thead>
+              <tbody>
+                {history.sales.map((sale) => (
+                  <tr key={sale.id}>
+                    <td>{sale.createdAt.slice(0, 10)}</td>
+                    <td>{sale.folio}</td>
+                    <td>{sale.paymentMethod}</td>
+                    <td>{money(sale.totalCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {history.sales.length === 0 && <p className="muted">Sin ventas registradas.</p>}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -838,6 +1010,7 @@ function Caja({ date, dashboard, settings, onReload, onTicket, onError, onNotice
           </div>
         </div>
       </div>
+
     </section>
   );
 }
@@ -852,6 +1025,120 @@ function Metric({ label, value, note }) {
   );
 }
 
+function Reportes({ onError }) {
+  const [from, setFrom] = useState(monday());
+  const [to, setTo] = useState(today());
+  const [report, setReport] = useState(null);
+
+  const load = async () => {
+    try {
+      setReport(await api(`/reports?from=${from}&to=${to}`));
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const setMonth = () => {
+    const now = new Date();
+    setFrom(new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString('en-CA'));
+    setTo(today());
+  };
+
+  return (
+    <section className="stack">
+      <div className="panel">
+        <h2>Reporte por periodo</h2>
+        <div className="filters">
+          <label>Desde <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label>Hasta <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <button onClick={load}>Consultar</button>
+          <button onClick={() => { setFrom(monday()); setTo(today()); }}>Esta semana</button>
+          <button onClick={setMonth}>Este mes</button>
+          <a className="link-button" href={`/api/reports/export?from=${from}&to=${to}`}>Exportar CSV</a>
+        </div>
+        <p className="muted">El reporte solo lee ventas pagadas; no incluye turnos cancelados.</p>
+      </div>
+
+      {report && (
+        <>
+          <div className="metrics">
+            <Metric label="Ventas" value={money(report.salesCents)} note={`${report.salesCount} tickets`} />
+            <Metric label="Ticket promedio" value={money(report.averageTicketCents)} note="Por venta" />
+            <Metric label="Comisiones" value={money(report.commissionCents)} note="Por pagar" />
+            <Metric label="Efectivo" value={money(report.cashCents)} note="Entra a caja" />
+            <Metric label="Tarjeta + transferencia" value={money(report.cardCents + report.transferCents)} note="No entra a caja" />
+            <Metric label="Stock bajo" value={String(report.lowStockCount)} note="Productos ≤ 3" />
+          </div>
+
+          <div className="grid two">
+            <div className="panel">
+              <h2>Por empleado</h2>
+              <table>
+                <thead>
+                  <tr><th>Empleado</th><th>Servicios</th><th>Vendido</th><th>Comisión</th></tr>
+                </thead>
+                <tbody>
+                  {report.employees.map((row) => (
+                    <tr key={row.employeeId}>
+                      <td>{row.name}</td>
+                      <td>{row.services}</td>
+                      <td>{money(row.salesCents)}</td>
+                      <td>{money(row.commissionCents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="panel">
+              <h2>Por servicio</h2>
+              <table>
+                <thead>
+                  <tr><th>Servicio</th><th>Cantidad</th><th>Importe</th><th>Comisión</th></tr>
+                </thead>
+                <tbody>
+                  {report.services.map((row) => (
+                    <tr key={row.description}>
+                      <td>{row.description}</td>
+                      <td>{row.quantity}</td>
+                      <td>{money(row.amountCents)}</td>
+                      <td>{money(row.commissionCents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {report.services.length === 0 && <p className="muted">Sin servicios en el periodo.</p>}
+            </div>
+          </div>
+
+          <div className="panel">
+            <h2>Por día</h2>
+            <table>
+              <thead>
+                <tr><th>Día</th><th>Tickets</th><th>Ventas</th></tr>
+              </thead>
+              <tbody>
+                {report.days.map((row) => (
+                  <tr key={row.date}>
+                    <td>{row.date}</td>
+                    <td>{row.count}</td>
+                    <td>{money(row.salesCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {report.days.length === 0 && <p className="muted">Sin ventas en el periodo.</p>}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Ajustes({ license, setLicense, settings, setSettings, employees, services, products, onReload, onError, onNotice }) {
   const [content, setContent] = useState('');
   const [businessName, setBusinessName] = useState('');
@@ -859,6 +1146,7 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
   const [employee, setEmployee] = useState({ name: '', commissionPercent: 40 });
   const [service, setService] = useState({ name: '', price: '', commissionPercent: 40, durationMinutes: 30 });
   const [product, setProduct] = useState({ name: '', price: '', stock: 0, commissionPercent: 10 });
+  const [stockForm, setStockForm] = useState(null);
 
   useEffect(() => {
     if (settings?.businessName) setBusinessName(settings.businessName);
@@ -972,6 +1260,24 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
         }),
       });
       setProduct({ name: '', price: '', stock: 0, commissionPercent: 10 });
+      onReload();
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const restock = async (event) => {
+    event.preventDefault();
+    try {
+      await api(`/products/${stockForm.product.id}/restock`, {
+        method: 'POST',
+        body: JSON.stringify({
+          quantity: Number(stockForm.quantity),
+          reason: stockForm.reason,
+        }),
+      });
+      setStockForm(null);
+      onNotice('Stock actualizado.');
       onReload();
     } catch (problem) {
       onError(problem);
@@ -1127,15 +1433,47 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
             {products.length === 0 && <p className="muted">Sin productos todavía.</p>}
             {products.map((item) => (
               <article key={item.id} className="row">
-                <div className="grow"><strong>{item.name}</strong><span>{money(item.priceCents)} · stock {item.stock}</span></div>
-                <button className="ghost" onClick={() => toggle('/products', item.id, item.active)}>
-                  {item.active ? 'Desactivar' : 'Activar'}
-                </button>
+                <div className="grow">
+                  <strong>{item.name}</strong>
+                  <span className={item.stock <= 3 ? 'pending' : ''}>
+                    {money(item.priceCents)} · stock {item.stock}{item.stock <= 3 ? ' · bajo' : ''}
+                  </span>
+                </div>
+                <div className="actions">
+                  <button onClick={() => setStockForm({ product: item, quantity: '', reason: '' })}>
+                    Reponer
+                  </button>
+                  <button className="ghost" onClick={() => toggle('/products', item.id, item.active)}>
+                    {item.active ? 'Desactivar' : 'Activar'}
+                  </button>
+                </div>
               </article>
             ))}
           </div>
         </div>
       </div>
+
+      {stockForm && (
+        <div className="overlay" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={restock}>
+            <div className="modal-head">
+              <h2>Reponer {stockForm.product.name}</h2>
+              <button type="button" className="ghost" onClick={() => setStockForm(null)}>Cerrar</button>
+            </div>
+            <p className="muted">Stock actual: {stockForm.product.stock}</p>
+            <label>Cantidad
+              <input type="number" min="1" value={stockForm.quantity}
+                onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })} required />
+            </label>
+            <label>Motivo
+              <input value={stockForm.reason}
+                onChange={(e) => setStockForm({ ...stockForm, reason: e.target.value })}
+                placeholder="Compra a proveedor" />
+            </label>
+            <button className="primary" type="submit">Sumar al stock</button>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

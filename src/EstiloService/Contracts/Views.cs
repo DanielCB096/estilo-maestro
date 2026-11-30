@@ -18,7 +18,8 @@ public sealed record AppointmentView(
     string ServiceName,
     string StartsAt,
     string Status,
-    string Notes);
+    string Notes,
+    int? ClientId = null);
 
 public sealed record SaleLineView(
     int Id,
@@ -85,7 +86,47 @@ public sealed record DashboardView(
     int SalesCount,
     int AppointmentsPending,
     int AppointmentsDone,
-    IReadOnlyList<AppointmentView> NextAppointments);
+    IReadOnlyList<AppointmentView> NextAppointments,
+    int LowStockCount);
+
+public sealed record ClientView(
+    int Id,
+    string Name,
+    string Phone,
+    string Notes,
+    int Visits,
+    long TotalCents,
+    string? LastVisit);
+
+public sealed record ClientHistoryView(
+    ClientView Client,
+    int Appointments,
+    IReadOnlyList<SaleView> Sales);
+
+public sealed record ClientRequest(string Name, string? Phone, string? Notes);
+
+public sealed record RestockRequest(int Quantity, string? Reason);
+
+public sealed record EmployeeReport(int EmployeeId, string Name, int Services, long SalesCents, long CommissionCents);
+
+public sealed record ServiceReport(string Description, int Quantity, long AmountCents, long CommissionCents);
+
+public sealed record DayReport(string Date, int Count, long SalesCents);
+
+public sealed record ReportView(
+    string From,
+    string To,
+    long SalesCents,
+    long CommissionCents,
+    long CashCents,
+    long CardCents,
+    long TransferCents,
+    int SalesCount,
+    long AverageTicketCents,
+    int LowStockCount,
+    IReadOnlyList<EmployeeReport> Employees,
+    IReadOnlyList<ServiceReport> Services,
+    IReadOnlyList<DayReport> Days);
 
 public sealed record AppointmentRequest(
     int EmployeeId,
@@ -93,7 +134,8 @@ public sealed record AppointmentRequest(
     string? ClientPhone,
     int? ServiceId,
     string StartsAt,
-    string? Notes);
+    string? Notes,
+    int? ClientId = null);
 
 public sealed record AppointmentStatusRequest(string Status);
 
@@ -104,7 +146,8 @@ public sealed record SaleRequest(
     string? ClientName,
     string PaymentMethod,
     int? AppointmentId,
-    IReadOnlyList<SaleLineRequest> Lines);
+    IReadOnlyList<SaleLineRequest> Lines,
+    int? ClientId = null);
 
 public sealed record EmployeeRequest(string Name, int CommissionPercent);
 

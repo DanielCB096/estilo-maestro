@@ -90,6 +90,11 @@ instala acompañado. No se publica en GitHub hasta completar la validación.
 | Ruta | Uso |
 |---|---|
 | `GET /api/dashboard?date=` | Resumen del día |
+| `GET/POST /api/clients` | Clientes y búsqueda |
+| `GET /api/clients/{id}` | Historial de un cliente |
+| `POST /api/products/{id}/restock` | Reponer stock |
+| `GET /api/reports?from=&to=` | Reporte por periodo |
+| `GET /api/reports/export?from=&to=` | Reporte en CSV |
 | `GET/POST /api/appointments` | Agenda y alta de turnos |
 | `POST /api/appointments/{id}/status` | Atendido o cancelado |
 | `POST /api/sales` | Cobro atómico con comisión |
@@ -124,9 +129,9 @@ imprimible está en `docs/validacion`:
 
 ## Estado
 
-**0.3.1** — configuración inicial guiada, agenda, cobro, comisiones, caja con
-PIN, ticket térmico, licencia, respaldo y salud. Pendiente: recordatorios,
-multi-estación, instalador y piloto con 4 preventas.
+**0.4.0** — configuración inicial, agenda, cobro, clientes con historial,
+comisiones, caja con PIN, reposición de stock, reportes por periodo y ticket
+térmico. Pendiente: recordatorios, multi-estación, instalador y piloto.
 
 ## Privacidad
 

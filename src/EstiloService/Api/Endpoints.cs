@@ -59,6 +59,13 @@ public static class Endpoints
         api.MapGet("/dashboard", (string? date, SalonService salon) =>
             Results.Ok(salon.Dashboard(date ?? Today())));
 
+        api.MapGet("/clients", (string? search, SalonService salon) =>
+            Results.Ok(salon.Clients(search)));
+        api.MapPost("/clients", (ClientRequest request, SalonService salon) =>
+            Results.Ok(salon.AddClient(request)));
+        api.MapGet("/clients/{id:int}", (int id, SalonService salon) =>
+            Results.Ok(salon.ClientHistory(id)));
+
         api.MapGet("/employees", (SalonService salon) => Results.Ok(salon.Employees()));
         api.MapPost("/employees", (EmployeeRequest request, SalonService salon) =>
             Results.Ok(salon.AddEmployee(request)));
@@ -85,6 +92,8 @@ public static class Endpoints
             salon.SetProductActive(id, request.Active);
             return Results.NoContent();
         });
+        api.MapPost("/products/{id:int}/restock", (int id, RestockRequest request, SalonService salon) =>
+            Results.Ok(salon.Restock(id, request)));
 
         api.MapGet("/appointments", (string? date, SalonService salon) =>
             Results.Ok(salon.Appointments(date ?? Today())));
@@ -127,6 +136,15 @@ public static class Endpoints
             Results.Ok(salon.CloseCash(date ?? Today(), request, http.Headers["X-Pin"])));
         api.MapGet("/cash/closings", (int? limit, SalonService salon) =>
             Results.Ok(salon.Closings(limit ?? 10)));
+
+        api.MapGet("/reports", (string? from, string? to, ReportService reports) =>
+            Results.Ok(reports.Build(from ?? FirstOfWeek(), to ?? Today())));
+
+        api.MapGet("/reports/export", (string? from, string? to, ReportService reports) =>
+        {
+            var report = reports.Build(from ?? FirstOfWeek(), to ?? Today());
+            return Results.Text("\uFEFF" + reports.ExportCsv(report), "text/csv; charset=utf-8");
+        });
     }
 
     private static string Today() => DateTime.Now.ToString("yyyy-MM-dd");

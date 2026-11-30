@@ -150,6 +150,100 @@ public sealed class SalonService
         return clean;
     }
 
+    public IReadOnlyList<ClientView> Clients(string? search = null)
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.id, c.name, c.phone, c.notes,
+                   (SELECT COUNT(*) FROM sales s WHERE s.client_id = c.id AND s.status = 'pagada') AS visits,
+                   (SELECT COALESCE(SUM(s.total_cents), 0) FROM sales s
+                    WHERE s.client_id = c.id AND s.status = 'pagada') AS total,
+                   (SELECT MAX(s.created_at) FROM sales s
+                    WHERE s.client_id = c.id AND s.status = 'pagada') AS last_visit
+            FROM clients c
+            ORDER BY c.name COLLATE NOCASE;
+            """;
+        using var reader = command.ExecuteReader();
+        var list = new List<ClientView>();
+        while (reader.Read())
+        {
+            list.Add(new ClientView(
+                reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetInt32(4), reader.GetInt64(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
+        }
+
+        if (string.IsNullOrWhiteSpace(search)) return list;
+        var needle = Normalize(search);
+        var phoneNeedle = new string(search.Where(char.IsDigit).ToArray());
+        return list.Where(c =>
+            Normalize(c.Name).Contains(needle) ||
+            (phoneNeedle.Length > 0 &&
+             new string(c.Phone.Where(char.IsDigit).ToArray()).Contains(phoneNeedle))).ToList();
+    }
+
+    public ClientView AddClient(ClientRequest request)
+    {
+        var name = Clean(request.Name, "El nombre del cliente es obligatorio.");
+        var phone = request.Phone?.Trim() ?? string.Empty;
+        var digits = new string(phone.Where(char.IsDigit).ToArray());
+
+        using var connection = _db.Open();
+        if (digits.Length > 0)
+        {
+            var exists = Database.ScalarInt(connection,
+                "SELECT COUNT(*) FROM clients WHERE phone_digits = @phone;", c =>
+                {
+                    c.Parameters.AddWithValue("@phone", digits);
+                });
+            if (exists > 0)
+                throw new ValidationException("Ya existe un cliente con ese teléfono.");
+        }
+
+        Database.Exec(connection, """
+            INSERT INTO clients (name, phone, phone_digits, notes, created_at)
+            VALUES (@name, @phone, @digits, @notes, @now);
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@name", name);
+            c.Parameters.AddWithValue("@phone", phone);
+            c.Parameters.AddWithValue("@digits", digits);
+            c.Parameters.AddWithValue("@notes", request.Notes?.Trim() ?? string.Empty);
+            c.Parameters.AddWithValue("@now", Timestamp());
+        });
+
+        var id = (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();");
+        return Clients().First(c => c.Id == id);
+    }
+
+    public ClientHistoryView ClientHistory(int id)
+    {
+        var client = Clients().FirstOrDefault(c => c.Id == id)
+            ?? throw new NotFoundException("El cliente no existe.");
+
+        using var connection = _db.Open();
+        var appointments = Database.ScalarInt(connection,
+            "SELECT COUNT(*) FROM appointments WHERE client_id = @id;", c =>
+            {
+                c.Parameters.AddWithValue("@id", id);
+            });
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id FROM sales WHERE client_id = @id AND status = 'pagada'
+            ORDER BY id DESC LIMIT 30;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        using var reader = command.ExecuteReader();
+        var ids = new List<int>();
+        while (reader.Read()) ids.Add(reader.GetInt32(0));
+
+        return new ClientHistoryView(
+            client, appointments,
+            ids.Select(saleId => ReadSale(connection, saleId)!).ToList());
+    }
+
     public IReadOnlyList<EmployeeView> Employees()
     {
         using var connection = _db.Open();
@@ -304,9 +398,11 @@ public sealed class SalonService
 
     public AppointmentView AddAppointment(AppointmentRequest request)
     {
-        var name = Clean(request.ClientName, "El nombre del cliente es obligatorio.");
         var starts = ParseLocalDateTime(request.StartsAt);
         using var connection = _db.Open();
+        var name = ResolveClientName(connection, request.ClientId, request.ClientName);
+        if (name.Length == 0)
+            throw new ValidationException("El nombre del cliente es obligatorio.");
 
         var employee = Database.ScalarText(connection,
             "SELECT name FROM employees WHERE id = @id AND active = 1;", c =>
@@ -325,12 +421,13 @@ public sealed class SalonService
 
         Database.Exec(connection, """
             INSERT INTO appointments
-                (employee_id, client_name, client_phone, service_id, starts_at, status, notes, created_at)
-            VALUES (@employee, @client, @phone, @service, @starts, 'pendiente', @notes, @now);
+                (employee_id, client_name, client_phone, service_id, starts_at, status, notes, created_at, client_id)
+            VALUES (@employee, @client, @phone, @service, @starts, 'pendiente', @notes, @now, @clientId);
             """, c =>
         {
             c.Parameters.AddWithValue("@employee", request.EmployeeId);
             c.Parameters.AddWithValue("@client", name);
+            c.Parameters.AddWithValue("@clientId", (object?)request.ClientId ?? DBNull.Value);
             c.Parameters.AddWithValue("@phone", request.ClientPhone?.Trim() ?? string.Empty);
             c.Parameters.AddWithValue("@service", serviceId);
             c.Parameters.AddWithValue("@starts", starts.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -342,7 +439,8 @@ public sealed class SalonService
         return new AppointmentView(
             id, request.EmployeeId, employee, name, request.ClientPhone?.Trim() ?? string.Empty,
             serviceId, serviceName,
-            starts.ToString("yyyy-MM-dd HH:mm:ss"), "pendiente", request.Notes?.Trim() ?? string.Empty);
+            starts.ToString("yyyy-MM-dd HH:mm:ss"), "pendiente",
+            request.Notes?.Trim() ?? string.Empty, request.ClientId);
     }
 
     public void SetAppointmentStatus(int id, string status)
@@ -381,6 +479,8 @@ public sealed class SalonService
                 {
                     c.Parameters.AddWithValue("@id", request.EmployeeId);
                 }) ?? throw new ValidationException("El empleado no existe o está inactivo.");
+
+            var clientName = ResolveClientName(connection, request.ClientId, request.ClientName);
 
             var lines = new List<PreparedLine>();
             foreach (var line in request.Lines)
@@ -421,12 +521,13 @@ public sealed class SalonService
             Database.Exec(connection, """
                 INSERT INTO sales
                     (employee_id, client_name, total_cents, commission_cents, payment_method,
-                     status, appointment_id, created_at)
-                VALUES (@employee, @client, @total, @commission, @method, 'pagada', @appointment, @now);
+                     status, appointment_id, created_at, client_id)
+                VALUES (@employee, @client, @total, @commission, @method, 'pagada', @appointment, @now, @clientId);
                 """, c =>
             {
                 c.Parameters.AddWithValue("@employee", request.EmployeeId);
-                c.Parameters.AddWithValue("@client", request.ClientName?.Trim() ?? string.Empty);
+                c.Parameters.AddWithValue("@client", clientName);
+                c.Parameters.AddWithValue("@clientId", (object?)request.ClientId ?? DBNull.Value);
                 c.Parameters.AddWithValue("@total", total);
                 c.Parameters.AddWithValue("@commission", commission);
                 c.Parameters.AddWithValue("@method", method);
@@ -469,6 +570,16 @@ public sealed class SalonService
                     {
                         c.Parameters.AddWithValue("@qty", line.Quantity);
                         c.Parameters.AddWithValue("@id", line.ReferenceId);
+                    });
+                    Database.Exec(connection, """
+                        INSERT INTO stock_movements (product_id, quantity, kind, reason, created_at)
+                        VALUES (@product, @quantity, 'venta', @reason, @now);
+                        """, c =>
+                    {
+                        c.Parameters.AddWithValue("@product", line.ReferenceId);
+                        c.Parameters.AddWithValue("@quantity", -line.Quantity);
+                        c.Parameters.AddWithValue("@reason", $"Venta {folio}");
+                        c.Parameters.AddWithValue("@now", created);
                     });
                 }
             }
@@ -539,7 +650,8 @@ public sealed class SalonService
             summary.SalesCount,
             appointments.Count(a => a.Status == "pendiente"),
             appointments.Count(a => a.Status == "atendido"),
-            appointments.Where(a => a.Status == "pendiente").Take(5).ToList());
+            appointments.Where(a => a.Status == "pendiente").Take(5).ToList(),
+            LowStockCount());
     }
 
     public IReadOnlyList<CommissionView> Commissions(string from, string to)
@@ -624,6 +736,51 @@ public sealed class SalonService
 
         return Commissions(request.FromDate, request.ToDate)
             .First(c => c.EmployeeId == request.EmployeeId);
+    }
+
+    public int LowStockCount()
+    {
+        using var connection = _db.Open();
+        return Database.ScalarInt(connection,
+            "SELECT COUNT(*) FROM products WHERE active = 1 AND stock <= 3;");
+    }
+
+    public ProductView Restock(int productId, RestockRequest request)
+    {
+        if (request.Quantity <= 0)
+            throw new ValidationException("La cantidad a reponer debe ser mayor a cero.");
+
+        using var connection = _db.Open();
+        var product = ReadProduct(connection, productId)
+            ?? throw new ValidationException("El producto no existe o está inactivo.");
+
+        Database.BeginImmediate(connection);
+        try
+        {
+            Database.Exec(connection, "UPDATE products SET stock = stock + @quantity WHERE id = @id;", c =>
+            {
+                c.Parameters.AddWithValue("@quantity", request.Quantity);
+                c.Parameters.AddWithValue("@id", productId);
+            });
+            Database.Exec(connection, """
+                INSERT INTO stock_movements (product_id, quantity, kind, reason, created_at)
+                VALUES (@product, @quantity, 'reposicion', @reason, @now);
+                """, c =>
+            {
+                c.Parameters.AddWithValue("@product", productId);
+                c.Parameters.AddWithValue("@quantity", request.Quantity);
+                c.Parameters.AddWithValue("@reason", request.Reason?.Trim() ?? string.Empty);
+                c.Parameters.AddWithValue("@now", Timestamp());
+            });
+            Database.Commit(connection);
+        }
+        catch
+        {
+            Database.Rollback(connection);
+            throw;
+        }
+
+        return Products().First(p => p.Id == productId);
     }
 
     public CashSummary Cash(string date)
@@ -801,7 +958,7 @@ public sealed class SalonService
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT a.id, a.employee_id, e.name, a.client_name, a.client_phone, a.service_id,
-                   COALESCE(s.name, ''), a.starts_at, a.status, a.notes
+                   COALESCE(s.name, ''), a.starts_at, a.status, a.notes, a.client_id
             FROM appointments a
             JOIN employees e ON e.id = a.employee_id
             LEFT JOIN services s ON s.id = a.service_id
@@ -818,7 +975,8 @@ public sealed class SalonService
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2),
                 reader.GetString(3), reader.GetString(4),
                 reader.IsDBNull(5) ? null : reader.GetInt32(5),
-                reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetString(9)));
+                reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetInt32(10)));
         }
         return list;
     }
@@ -893,6 +1051,30 @@ public sealed class SalonService
     }
 
     private static long Commission(long amount, int percent) => (amount * percent + 50) / 100;
+
+    private static string ResolveClientName(SqliteConnection connection, int? clientId, string? fallback)
+    {
+        if (clientId is not { } id) return fallback?.Trim() ?? string.Empty;
+        return Database.ScalarText(connection, "SELECT name FROM clients WHERE id = @id;", c =>
+        {
+            c.Parameters.AddWithValue("@id", id);
+        }) ?? throw new ValidationException("El cliente no existe.");
+    }
+
+    private static string Normalize(string value)
+    {
+        var normalized = value.Normalize(System.Text.NormalizationForm.FormD);
+        var builder = new System.Text.StringBuilder(normalized.Length);
+        foreach (var character in normalized)
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character)
+                != System.Globalization.UnicodeCategory.NonSpacingMark)
+            {
+                builder.Append(char.ToLowerInvariant(character));
+            }
+        }
+        return builder.ToString();
+    }
 
     private static int CheckPercent(int percent) =>
         percent is >= 0 and <= 100

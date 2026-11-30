@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-11-30
+
+- Clientes con teléfono, notas, visitas, total y historial de ventas.
+- Turnos y ventas se pueden ligar a un cliente registrado.
+- Reposición de stock con motivo y aviso de stock bajo (≤ 3).
+- Reportes por rango: totales, ticket promedio, empleados, servicios y días; CSV.
+- Esquema v3; 24 pruebas.
+
+
 ## 0.3.1 — 2026-11-30
 
 - Instalación limpia sin catálogo de ejemplo: se borran los datos de muestra.

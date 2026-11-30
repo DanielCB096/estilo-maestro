@@ -41,6 +41,7 @@ var healthPublishDirectory = builder.Configuration["Estilo:HealthPublishDirector
 
 builder.Services.AddSingleton(new Database(databasePath));
 builder.Services.AddSingleton<SalonService>();
+builder.Services.AddSingleton<ReportService>();
 builder.Services.AddSingleton(new LicenseService(licensePath, licenseStatePath, publicKey));
 builder.Services.AddSingleton<BackupService>(provider =>
 {
