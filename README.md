@@ -87,6 +87,15 @@ tests               pruebas de reglas de negocio
 third_party         SistemaMaestro.Core 0.4.0 (submódulo)
 ```
 
+## Validación de campo
+
+Antes de vender: 15 visitas y 4 preventas con $500 de anticipo. El material
+imprimible está en `docs/validacion`:
+
+```powershell
+./docs/validacion/imprimir.ps1
+```
+
 ## Estado
 
 **0.1.1** — MVP con agenda, cobro, comisiones, caja, licencia, respaldo y salud.

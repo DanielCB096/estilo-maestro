@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Hoja de preventa — Estilo Maestro</title>
+<style>
+  @page { size: letter; margin: 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2328; font-size: 11.5pt; line-height: 1.5; margin: 0; }
+  header { border-bottom: 2px solid #7c3aed; padding-bottom: 8px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 21pt; }
+  h2 { font-size: 12pt; color: #4c1d95; margin: 16px 0 6px; }
+  .muted { color: #6b7280; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+  .field { border-bottom: 1px solid #9ca3af; min-height: 24px; }
+  .label { font-size: 9.5pt; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; }
+  .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+  .total { background: #f1eafe; border-color: #c4b5fd; }
+  .small { font-size: 9.5pt; }
+  .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 48px; }
+  .sign div { border-top: 1px solid #1f2328; padding-top: 6px; font-size: 9.5pt; }
+  .print { position: fixed; right: 16px; top: 16px; padding: 8px 14px; background: #7c3aed; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+  @media print { .print { display: none; } }
+</style>
+</head>
+<body>
+<button class="print" onclick="window.print()">Imprimir</button>
+<header>
+  <h1>Hoja de preventa</h1>
+  <p class="muted">Estilo Maestro · licencia fundador · entrega estimada en 45 días</p>
+</header>
+
+<div class="grid">
+  <div><div class="label">Negocio</div><div class="field"></div></div>
+  <div><div class="label">Fecha</div><div class="field"></div></div>
+  <div><div class="label">Dueño o encargado</div><div class="field"></div></div>
+  <div><div class="label">Teléfono / WhatsApp</div><div class="field"></div></div>
+  <div><div class="label">Estaciones</div><div class="field"></div></div>
+  <div><div class="label">Empleados</div><div class="field"></div></div>
+  <div><div class="label">¿PC en recepción?</div><div class="field">Sí / No</div></div>
+  <div><div class="label">Software actual</div><div class="field"></div></div>
+</div>
+
+<h2>Qué incluye</h2>
+<div class="box small">
+  Agenda del día · cobro de servicios y productos · comisión automática por
+  empleado · liquidación semanal · caja con corte · respaldo verificado ·
+  licencia offline sin mensualidad obligatoria · reporte de salud para el panel
+  del dueño.
+</div>
+
+<h2>Condiciones de la preventa</h2>
+<div class="box total">
+  <div class="grid">
+    <div><div class="label">Anticipo</div><div class="field"><strong>$500.00 MXN</strong></div></div>
+    <div><div class="label">Precio de licencia fundador</div><div class="field"></div></div>
+  </div>
+  <p class="small">
+    El anticipo se aplica al precio final. Si el producto no se entrega en la
+    fecha comprometida, se devuelve el anticipo. No incluye hardware,
+    impresora, instalación eléctrica ni internet.
+  </p>
+</div>
+
+<h2>Compromisos</h2>
+<div class="grid small">
+  <div>☐ El negocio presta su recepción para una prueba de 30 minutos.</div>
+  <div>☐ El negocio confirma 4–8 estaciones y una PC para operar.</div>
+  <div>☐ Se acuerda fecha de instalación y capacitación.</div>
+  <div>☐ Se entrega comprobante del anticipo.</div>
+</div>
+
+<h2>Notas</h2>
+<div class="box" style="min-height:70px"></div>
+
+<div class="sign">
+  <div>Firma del dueño o encargado</div>
+  <div>Firma del proveedor</div>
+</div>
+
+<p class="small muted" style="margin-top:28px">
+  Estilo Maestro es un producto local: los datos quedan en el equipo del
+  negocio. No requiere nube ni suscripción obligatoria.
+</p>
+</body>
+</html>

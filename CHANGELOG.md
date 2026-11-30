@@ -1,5 +1,10 @@
 # Changelog
 
+## Sin publicar
+
+- Kit de validación: guion de entrevista, hoja de preventa y registro de 15 visitas.
+
+
 ## 0.1.1 — 2026-11-30
 
 - Quita CORS innecesario: el front se sirve desde el mismo origen y Vite usa proxy.
