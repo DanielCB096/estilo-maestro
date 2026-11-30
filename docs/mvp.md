@@ -52,6 +52,7 @@
 
 - Recordatorio local de turnos (sin API de WhatsApp).
 - Varias estaciones en la misma PC o tablet, sin nube.
+- Recuperación de PIN olvidado con procedimiento de soporte.
 - Probar el ticket en una impresora térmica física.
 - MSI, icono y firma de código.
 - Validación de campo: 15 visitas y 4 preventas con anticipo.
