@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — 2026-11-30
+
+- Descuento y propina por venta; la comisión se calcula sobre el neto y el ticket los muestra.
+- Recordatorio del próximo turno en la agenda y avisos opcionales del navegador.
+- Código de recuperación de 8 dígitos para restablecer el PIN; se muestra una sola vez.
+- Esquema v5; 35 pruebas.
+
+
 ## 0.5.0 — 2026-11-30
 
 - Respaldo automático diario al abrir; no duplica el del mismo día.

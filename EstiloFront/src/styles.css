@@ -159,6 +159,11 @@ h2 {
 .grid.two { grid-template-columns: 1.4fr 1fr; }
 .grid.three { grid-template-columns: repeat(3, 1fr); }
 
+.panel.reminder { display: flex; align-items: center; gap: 12px; background: #fbfaff; }
+.panel.reminder.soon { background: var(--amber-soft); border-color: #f0d58a; }
+.panel.reminder .grow { display: flex; flex-direction: column; gap: 2px; }
+.panel.reminder .grow p { margin: 0; }
+
 .panel.empty { border-style: dashed; background: #fbfaff; }
 
 .panel {
@@ -350,6 +355,17 @@ label.check input { width: auto; margin-top: 2px; }
 
 .modal-head h2 { margin: 0; }
 
+.recovery-code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 26px;
+  letter-spacing: 5px;
+  text-align: center;
+  background: var(--brand-soft);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
 .ticket-print {
   background: #fff;
   color: #111;
@@ -366,7 +382,18 @@ label.check input { width: auto; margin-top: 2px; }
   @page { margin: 4mm; }
   body * { visibility: hidden; }
   .ticket-print, .ticket-print * { visibility: visible; }
-  .ticket-print {
+  .recovery-code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 26px;
+  letter-spacing: 5px;
+  text-align: center;
+  background: var(--brand-soft);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.ticket-print {
     position: absolute;
     left: 0;
     top: 0;

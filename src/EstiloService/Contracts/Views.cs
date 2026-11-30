@@ -33,7 +33,8 @@ public sealed record SaleLineView(
     long UnitPriceCents,
     long AmountCents,
     int CommissionPercent,
-    long CommissionCents);
+    long CommissionCents,
+    long DiscountCents = 0);
 
 public sealed record SaleView(
     int Id,
@@ -41,6 +42,9 @@ public sealed record SaleView(
     int EmployeeId,
     string EmployeeName,
     string ClientName,
+    long SubtotalCents,
+    long DiscountCents,
+    long TipCents,
     long TotalCents,
     long CommissionCents,
     string PaymentMethod,
@@ -124,6 +128,8 @@ public sealed record ReportView(
     long CashCents,
     long CardCents,
     long TransferCents,
+    long DiscountCents,
+    long TipCents,
     int SalesCount,
     long AverageTicketCents,
     int LowStockCount,
@@ -152,7 +158,9 @@ public sealed record SaleRequest(
     string PaymentMethod,
     int? AppointmentId,
     IReadOnlyList<SaleLineRequest> Lines,
-    int? ClientId = null);
+    int? ClientId = null,
+    long DiscountCents = 0,
+    long TipCents = 0);
 
 public sealed record EmployeeRequest(string Name, int CommissionPercent);
 
@@ -176,7 +184,17 @@ public sealed record SetupRequest(
     string Pin,
     bool UseExampleCatalog);
 
-public sealed record SetupResult(bool SetupComplete, string BusinessName, bool PinConfigured);
+public sealed record SetupResult(
+    bool SetupComplete,
+    string BusinessName,
+    bool PinConfigured,
+    string RecoveryCode = "");
+
+public sealed record PinRecoveryRequest(string? Code, string NewPin);
+
+public sealed record RecoveryCodeResult(string Code);
+
+public sealed record RecoveryCodeRequest(string? CurrentPin);
 
 public sealed record BusinessNameRequest(string Name);
 

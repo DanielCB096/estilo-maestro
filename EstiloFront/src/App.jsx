@@ -65,6 +65,7 @@ export default function App() {
   const [license, setLicense] = useState(null);
   const [settings, setSettings] = useState(null);
   const [ticket, setTicket] = useState(null);
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [prefill, setPrefill] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -140,6 +141,7 @@ export default function App() {
       pinConfigured: true,
     }));
     await loadCatalog();
+    if (result.recoveryCode) setRecoveryCode(result.recoveryCode);
     celebrate('Listo. Configuración guardada; ya puedes operar.');
   };
 
@@ -261,6 +263,8 @@ export default function App() {
       )}
 
       <TicketModal ticket={ticket} onClose={() => setTicket(null)} />
+
+      <RecoveryCodeModal code={recoveryCode} onClose={() => setRecoveryCode('')} />
     </div>
   );
 }
@@ -278,6 +282,10 @@ function LicenseBadge({ license }) {
 
 function Agenda({ date, appointments, employees, services, clients, onReload, onCheckout, onGoToSettings, onError }) {
   const [cancelForm, setCancelForm] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const [notifyPermission, setNotifyPermission] = useState(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+  );
   const [form, setForm] = useState({
     employeeId: '',
     clientId: '',
@@ -291,6 +299,37 @@ function Agenda({ date, appointments, employees, services, clients, onReload, on
   useEffect(() => {
     setForm((current) => ({ ...current, startsAt: `${date}T10:00` }));
   }, [date]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+
+    const key = `estilo-avisos-${date}`;
+    let sent = [];
+    try { sent = JSON.parse(localStorage.getItem(key) || '[]'); } catch { sent = []; }
+    const notified = new Set(sent);
+    let changed = false;
+
+    for (const appointment of appointments) {
+      if (appointment.status !== 'pendiente') continue;
+      const minutes = Math.round(
+        (new Date(appointment.startsAt.replace(' ', 'T')).getTime() - now) / 60000,
+      );
+      if (minutes >= 0 && minutes <= 10 && !notified.has(appointment.id)) {
+        new Notification('Turno próximo', {
+          body: `${appointment.clientName} · ${appointment.serviceName} · ${timeOf(appointment.startsAt)}`,
+        });
+        notified.add(appointment.id);
+        changed = true;
+      }
+    }
+
+    if (changed) localStorage.setItem(key, JSON.stringify([...notified]));
+  }, [appointments, now, date]);
 
   useEffect(() => {
     if (!form.employeeId && employees[0]) {
@@ -354,9 +393,41 @@ function Agenda({ date, appointments, employees, services, clients, onReload, on
 
   const activeEmployees = employees.filter((e) => e.active);
   const activeServices = services.filter((s) => s.active);
+  const minutesUntil = (value) =>
+    Math.round((new Date(value.replace(' ', 'T')).getTime() - now) / 60000);
+  const nextAppointment = appointments
+    .filter((appointment) => appointment.status === 'pendiente')
+    .map((appointment) => ({ ...appointment, minutes: minutesUntil(appointment.startsAt) }))
+    .filter((appointment) => appointment.minutes >= 0)
+    .sort((a, b) => a.minutes - b.minutes)[0];
+
+  const enableNotifications = async () => {
+    if (typeof Notification === 'undefined') return;
+    setNotifyPermission(await Notification.requestPermission());
+  };
 
   return (
     <section className="grid two">
+      {nextAppointment && (
+        <div className={`panel reminder ${nextAppointment.minutes <= 15 ? 'soon' : ''}`}
+          style={{ gridColumn: '1 / -1' }}>
+          <div className="grow">
+            <strong>
+              Próximo turno
+              {nextAppointment.minutes <= 15 && ` · en ${nextAppointment.minutes} min`}
+            </strong>
+            <p className="muted">
+              {nextAppointment.clientName} · {nextAppointment.serviceName} ·{' '}
+              {timeOf(nextAppointment.startsAt)}
+            </p>
+          </div>
+          {notifyPermission === 'default' && (
+            <button onClick={enableNotifications}>Activar avisos del navegador</button>
+          )}
+          {notifyPermission === 'granted' && <span className="badge green">Avisos activos</span>}
+        </div>
+      )}
+
       {activeServices.length === 0 && (
         <div className="panel empty" style={{ gridColumn: '1 / -1' }}>
           <h2>Aún no hay servicios</h2>
@@ -493,6 +564,8 @@ function Cobrar({ employees, services, products, clients, prefill, onDone, onGoT
   const [employeeId, setEmployeeId] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientName, setClientName] = useState('');
+  const [discount, setDiscount] = useState('');
+  const [tip, setTip] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
   const [lines, setLines] = useState([]);
   const [appointmentId, setAppointmentId] = useState(null);
@@ -512,10 +585,14 @@ function Cobrar({ employees, services, products, clients, prefill, onDone, onGoT
     }
   }, [prefill, employees, services]);
 
-  const total = useMemo(
+  const subtotal = useMemo(
     () => lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
     [lines],
   );
+  const discountCents = Math.max(0, Math.round(Number(discount || 0) * 100));
+  const tipCents = Math.max(0, Math.round(Number(tip || 0) * 100));
+  const total = subtotal - discountCents + tipCents;
+  const discountValid = discountCents <= subtotal;
 
   const addService = (id) => {
     const service = services.find((s) => s.id === Number(id));
@@ -562,6 +639,8 @@ function Cobrar({ employees, services, products, clients, prefill, onDone, onGoT
           clientName,
           paymentMethod,
           appointmentId,
+          discountCents,
+          tipCents,
           lines: lines.map((line) => ({
             kind: line.kind,
             referenceId: line.referenceId,
@@ -572,6 +651,8 @@ function Cobrar({ employees, services, products, clients, prefill, onDone, onGoT
       setLines([]);
       setClientId('');
       setClientName('');
+      setDiscount('');
+      setTip('');
       setAppointmentId(null);
       onDone(sale);
     } catch (problem) {
@@ -605,6 +686,20 @@ function Cobrar({ employees, services, products, clients, prefill, onDone, onGoT
           ))}
         </div>
 
+        <div className="two-fields">
+          <label>Descuento ($)
+            <input type="number" min="0" step="0.01" value={discount}
+              onChange={(e) => setDiscount(e.target.value)} placeholder="0.00" />
+          </label>
+          <label>Propina ($)
+            <input type="number" min="0" step="0.01" value={tip}
+              onChange={(e) => setTip(e.target.value)} placeholder="0.00" />
+          </label>
+        </div>
+        <p className="muted small">
+          Subtotal {money(subtotal)} · Descuento {money(discountCents)} · Propina {money(tipCents)}
+        </p>
+        {!discountValid && <p className="pending">El descuento supera el subtotal.</p>}
         <div className="total">
           <span>Total</span>
           <strong>{money(total)}</strong>
@@ -642,7 +737,9 @@ function Cobrar({ employees, services, products, clients, prefill, onDone, onGoT
           <input value={clientName} disabled={!!clientId}
             onChange={(e) => setClientName(e.target.value)} />
         </label>
-        <button className="primary" disabled={lines.length === 0} onClick={submit}>Cobrar {money(total)}</button>
+        <button className="primary" disabled={lines.length === 0 || !discountValid || total <= 0} onClick={submit}>
+          Cobrar {money(total)}
+        </button>
       </div>
 
       <div className="panel">
@@ -1196,6 +1293,8 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
   const [product, setProduct] = useState({ name: '', price: '', stock: 0, commissionPercent: 10 });
   const [stockForm, setStockForm] = useState(null);
   const [lastBackup, setLastBackup] = useState(null);
+  const [generatedRecovery, setGeneratedRecovery] = useState('');
+  const [resetPin, setResetPin] = useState(null);
 
   useEffect(() => {
     api('/backup').then(setLastBackup).catch(() => {});
@@ -1320,6 +1419,37 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
     }
   };
 
+  const generateRecovery = async () => {
+    try {
+      const result = await api('/settings/recovery', {
+        method: 'POST',
+        body: JSON.stringify({ currentPin: pinForm.current }),
+      });
+      setGeneratedRecovery(result.code);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const recoverPin = async (event) => {
+    event.preventDefault();
+    if (resetPin.next !== resetPin.confirm) {
+      onError(new Error('El PIN nuevo y su confirmación no coinciden.'));
+      return;
+    }
+    try {
+      await api('/settings/pin/recover', {
+        method: 'POST',
+        body: JSON.stringify({ code: resetPin.code, newPin: resetPin.next }),
+      });
+      setResetPin(null);
+      setSettings({ ...settings, pinConfigured: true });
+      onNotice('PIN restablecido con el código de recuperación.');
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
   const restock = async (event) => {
     event.preventDefault();
     try {
@@ -1424,6 +1554,17 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
           <button className="primary" type="submit">
             {settings?.pinConfigured ? 'Cambiar PIN' : 'Configurar PIN'}
           </button>
+          <div className="inline" style={{ marginTop: 10 }}>
+            {settings?.pinConfigured && (
+              <button type="button" onClick={generateRecovery}>
+                Generar código de recuperación
+              </button>
+            )}
+            <button type="button" className="ghost"
+              onClick={() => setResetPin({ code: '', next: '', confirm: '' })}>
+              ¿Olvidaste el PIN?
+            </button>
+          </div>
         </form>
       </div>
 
@@ -1512,6 +1653,38 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
           </div>
         </div>
       </div>
+
+      {resetPin && (
+        <div className="overlay" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={recoverPin}>
+            <div className="modal-head">
+              <h2>Restablecer PIN</h2>
+              <button type="button" className="ghost" onClick={() => setResetPin(null)}>Cerrar</button>
+            </div>
+            <p className="muted">
+              Usa el código de 8 dígitos que se mostró al configurar la app o que generaste aquí.
+            </p>
+            <label>Código de recuperación
+              <input value={resetPin.code} inputMode="numeric"
+                onChange={(e) => setResetPin({ ...resetPin, code: e.target.value })} required />
+            </label>
+            <div className="two-fields">
+              <label>PIN nuevo
+                <input type="password" inputMode="numeric" value={resetPin.next}
+                  onChange={(e) => setResetPin({ ...resetPin, next: e.target.value })} required />
+              </label>
+              <label>Confirmar
+                <input type="password" inputMode="numeric" value={resetPin.confirm}
+                  onChange={(e) => setResetPin({ ...resetPin, confirm: e.target.value })} required />
+              </label>
+            </div>
+            <button className="primary" type="submit">Restablecer PIN</button>
+          </form>
+        </div>
+      )}
+
+      <RecoveryCodeModal code={generatedRecovery} onClose={() => setGeneratedRecovery('')}
+        title="Guarda este código" />
 
       {stockForm && (
         <div className="overlay" role="dialog" aria-modal="true">
@@ -1629,6 +1802,34 @@ function SetupModal({ settings, onDone, onError }) {
 
         <button className="primary" type="submit">Empezar a operar</button>
       </form>
+    </div>
+  );
+}
+
+function RecoveryCodeModal({ code, onClose, title = 'Código de recuperación' }) {
+  if (!code) return null;
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code); } catch { /* sin portapapeles */ }
+  };
+
+  return (
+    <div className="overlay" role="dialog" aria-modal="true">
+      <div className="modal">
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="ghost" onClick={onClose}>Cerrar</button>
+        </div>
+        <p className="muted">
+          Guárdalo en un lugar seguro. Con este código puedes restablecer el PIN
+          si lo olvidas. No se vuelve a mostrar.
+        </p>
+        <pre className="recovery-code">{code}</pre>
+        <div className="actions">
+          <button onClick={copy}>Copiar</button>
+          <button className="primary" onClick={onClose}>Ya lo guardé</button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using EstiloService.Contracts;
 using EstiloService.Data;
 using Microsoft.Data.Sqlite;
@@ -35,6 +36,7 @@ public sealed class SalonService
         var business = Clean(request.BusinessName, "El nombre del negocio es obligatorio.");
         var owner = Clean(request.OwnerName, "El nombre del dueño o encargado es obligatorio.");
         var hash = PinHasher.Hash(request.Pin);
+        var recoveryCode = RandomNumberGenerator.GetInt32(0, 100_000_000).ToString("D8");
 
         using var connection = _db.Open();
         Database.BeginImmediate(connection);
@@ -42,6 +44,7 @@ public sealed class SalonService
         {
             Database.SetSetting(connection, "business_name", business);
             Database.SetSetting(connection, "admin_pin_hash", hash);
+            Database.SetSetting(connection, "recovery_code_hash", PinHasher.Hash(recoveryCode));
 
             var ownerId = Database.ScalarLong(connection, "SELECT id FROM employees ORDER BY id LIMIT 1;");
             if (ownerId == 0)
@@ -98,7 +101,7 @@ public sealed class SalonService
 
             Database.SetSetting(connection, "setup_complete", "1");
             Database.Commit(connection);
-            return new SetupResult(true, business, true);
+            return new SetupResult(true, business, true, recoveryCode);
         }
         catch
         {
@@ -124,6 +127,35 @@ public sealed class SalonService
             throw new UnauthorizedException("El PIN actual no es correcto.");
 
         Database.SetSetting(connection, "admin_pin_hash", PinHasher.Hash(newPin));
+    }
+
+    public void ResetPinWithRecovery(PinRecoveryRequest request)
+    {
+        var code = new string((request.Code ?? string.Empty).Where(char.IsDigit).ToArray());
+        if (!PinHasher.IsValid(code))
+            throw new ValidationException("El código de recuperación debe tener 8 dígitos.");
+        if (!PinHasher.IsValid(request.NewPin))
+            throw new ValidationException("El PIN nuevo debe tener de 4 a 8 dígitos.");
+
+        using var connection = _db.Open();
+        var stored = Database.Setting(connection, "recovery_code_hash");
+        if (string.IsNullOrWhiteSpace(stored))
+            throw new ValidationException("Esta instalación no tiene código de recuperación. Contacta a soporte.");
+
+        if (!PinHasher.Verify(code, stored))
+            throw new UnauthorizedException("Código de recuperación incorrecto.");
+
+        Database.SetSetting(connection, "admin_pin_hash", PinHasher.Hash(request.NewPin));
+    }
+
+    public RecoveryCodeResult GenerateRecoveryCode(string? currentPin)
+    {
+        RequirePin(currentPin);
+        var code = RandomNumberGenerator.GetInt32(0, 100_000_000).ToString("D8");
+
+        using var connection = _db.Open();
+        Database.SetSetting(connection, "recovery_code_hash", PinHasher.Hash(code));
+        return new RecoveryCodeResult(code);
     }
 
     public void RequirePin(string? pin)
@@ -569,20 +601,52 @@ public sealed class SalonService
                 }
             }
 
-            var total = lines.Sum(l => l.AmountCents);
-            var commission = lines.Sum(l => l.CommissionCents);
+            var subtotal = lines.Sum(l => l.AmountCents);
+            var discount = request.DiscountCents;
+            var tip = request.TipCents;
+            if (discount < 0 || tip < 0)
+                throw new ValidationException("El descuento y la propina no pueden ser negativos.");
+            if (discount > subtotal)
+                throw new ValidationException("El descuento no puede superar el subtotal.");
+            if (subtotal <= 0)
+                throw new ValidationException("El total debe ser mayor a cero.");
+
+            var finals = new List<FinalLine>(lines.Count);
+            var pendingDiscount = discount;
+            for (var index = 0; index < lines.Count; index++)
+            {
+                var line = lines[index];
+                var lineDiscount = index == lines.Count - 1
+                    ? pendingDiscount
+                    : (long)Math.Round((decimal)discount * line.AmountCents / subtotal,
+                        MidpointRounding.AwayFromZero);
+                lineDiscount = Math.Clamp(lineDiscount, 0, line.AmountCents);
+                pendingDiscount -= lineDiscount;
+                finals.Add(new FinalLine(
+                    line,
+                    lineDiscount,
+                    Commission(line.AmountCents - lineDiscount, line.CommissionPercent)));
+            }
+
+            var total = subtotal - discount + tip;
+            var commission = finals.Sum(f => f.CommissionCents);
             if (total <= 0) throw new ValidationException("El total debe ser mayor a cero.");
 
             Database.Exec(connection, """
                 INSERT INTO sales
-                    (employee_id, client_name, total_cents, commission_cents, payment_method,
-                     status, appointment_id, created_at, client_id)
-                VALUES (@employee, @client, @total, @commission, @method, 'pagada', @appointment, @now, @clientId);
+                    (employee_id, client_name, subtotal_cents, discount_cents, tip_cents,
+                     total_cents, commission_cents, payment_method, status, appointment_id,
+                     created_at, client_id)
+                VALUES (@employee, @client, @subtotal, @discount, @tip, @total, @commission,
+                        @method, 'pagada', @appointment, @now, @clientId);
                 """, c =>
             {
                 c.Parameters.AddWithValue("@employee", request.EmployeeId);
                 c.Parameters.AddWithValue("@client", clientName);
                 c.Parameters.AddWithValue("@clientId", (object?)request.ClientId ?? DBNull.Value);
+                c.Parameters.AddWithValue("@subtotal", subtotal);
+                c.Parameters.AddWithValue("@discount", discount);
+                c.Parameters.AddWithValue("@tip", tip);
                 c.Parameters.AddWithValue("@total", total);
                 c.Parameters.AddWithValue("@commission", commission);
                 c.Parameters.AddWithValue("@method", method);
@@ -598,14 +662,15 @@ public sealed class SalonService
                 c.Parameters.AddWithValue("@id", saleId);
             });
 
-            foreach (var line in lines)
+            foreach (var final in finals)
             {
+                var line = final.Line;
                 Database.Exec(connection, """
                     INSERT INTO sale_lines
                         (sale_id, kind, reference_id, description, quantity, unit_price_cents,
-                         amount_cents, commission_percent, commission_cents)
+                         amount_cents, discount_cents, commission_percent, commission_cents)
                     VALUES (@sale, @kind, @reference, @description, @quantity, @price,
-                            @amount, @percent, @commission);
+                            @amount, @discount, @percent, @commission);
                     """, c =>
                 {
                     c.Parameters.AddWithValue("@sale", saleId);
@@ -615,8 +680,9 @@ public sealed class SalonService
                     c.Parameters.AddWithValue("@quantity", line.Quantity);
                     c.Parameters.AddWithValue("@price", line.UnitPriceCents);
                     c.Parameters.AddWithValue("@amount", line.AmountCents);
+                    c.Parameters.AddWithValue("@discount", final.DiscountCents);
                     c.Parameters.AddWithValue("@percent", line.CommissionPercent);
-                    c.Parameters.AddWithValue("@commission", line.CommissionCents);
+                    c.Parameters.AddWithValue("@commission", final.CommissionCents);
                 });
 
                 if (line.Kind == "producto")
@@ -1043,7 +1109,8 @@ public sealed class SalonService
     {
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT s.id, s.folio, s.employee_id, e.name, s.client_name, s.total_cents,
+            SELECT s.id, s.folio, s.employee_id, e.name, s.client_name,
+                   s.subtotal_cents, s.discount_cents, s.tip_cents, s.total_cents,
                    s.commission_cents, s.payment_method, s.status, s.created_at
             FROM sales s JOIN employees e ON e.id = s.employee_id
             WHERE s.id = @id;
@@ -1054,14 +1121,15 @@ public sealed class SalonService
 
         var sale = new SaleView(
             reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3),
-            reader.GetString(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetString(7),
-            reader.GetString(8), reader.GetString(9), []);
+            reader.GetString(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7),
+            reader.GetInt64(8), reader.GetInt64(9), reader.GetString(10),
+            reader.GetString(11), reader.GetString(12), []);
         reader.Close();
 
         using var linesCommand = connection.CreateCommand();
         linesCommand.CommandText = """
             SELECT id, kind, reference_id, description, quantity, unit_price_cents,
-                   amount_cents, commission_percent, commission_cents
+                   amount_cents, discount_cents, commission_percent, commission_cents
             FROM sale_lines WHERE sale_id = @id ORDER BY id;
             """;
         linesCommand.Parameters.AddWithValue("@id", id);
@@ -1072,7 +1140,8 @@ public sealed class SalonService
             lines.Add(new SaleLineView(
                 linesReader.GetInt32(0), linesReader.GetString(1), linesReader.GetInt32(2),
                 linesReader.GetString(3), linesReader.GetInt32(4), linesReader.GetInt64(5),
-                linesReader.GetInt64(6), linesReader.GetInt32(7), linesReader.GetInt64(8)));
+                linesReader.GetInt64(6), linesReader.GetInt32(8), linesReader.GetInt64(9),
+                linesReader.GetInt64(7)));
         }
 
         return sale with { Lines = lines };
@@ -1165,6 +1234,8 @@ public sealed class SalonService
             ? date
             : throw new ValidationException("La fecha y hora del turno no son válidas.");
     }
+
+    private sealed record FinalLine(PreparedLine Line, long DiscountCents, long CommissionCents);
 
     private sealed record PreparedLine(
         string Kind, int ReferenceId, string Description, int Quantity,

@@ -130,9 +130,10 @@ imprimible está en `docs/validacion`:
 
 ## Estado
 
-**0.5.0** — configuración inicial, agenda sin empalmes, clientes con historial,
-cobro, comisiones, caja con PIN, reposición, reportes, cancelación con motivo y
-respaldo diario. Pendiente: propinas, recordatorios, multi-estación e instalador.
+**0.6.0** — configuración inicial, agenda sin empalmes con recordatorios, clientes
+con historial, cobro con descuento y propina, comisiones, caja con PIN, reposición,
+reportes, cancelación con motivo, respaldo diario y recuperación de PIN. Pendiente:
+multi-estación, instalador y piloto.
 
 ## Privacidad
 

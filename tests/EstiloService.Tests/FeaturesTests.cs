@@ -188,4 +188,82 @@ public sealed class FeaturesTests : IDisposable
         Assert.Throws<ValidationException>(() => _f.Salon.CancelAppointment(appointment.Id,
             new AppointmentCancelRequest("Motivo", "Daniel")));
     }
+
+    [Fact]
+    public void Venta_ConDescuentoYPropina_CalculaSobreElNeto()
+    {
+        var service = _f.Salon.Services().First(s => s.Name == "Corte");
+        var sale = _f.Salon.CreateSale(new SaleRequest(
+            1, "", "efectivo", null, [new SaleLineRequest("servicio", service.Id, 1)],
+            null, DiscountCents: 3000, TipCents: 2000));
+
+        Assert.Equal(15000, sale.SubtotalCents);
+        Assert.Equal(3000, sale.DiscountCents);
+        Assert.Equal(2000, sale.TipCents);
+        Assert.Equal(14000, sale.TotalCents);
+        Assert.Equal(4800, sale.CommissionCents);
+        Assert.Equal(3000, sale.Lines[0].DiscountCents);
+
+        var reports = new ReportService(_f.Db);
+        var report = reports.Build("2026-11-30", "2026-11-30");
+        Assert.Equal(3000, report.DiscountCents);
+        Assert.Equal(2000, report.TipCents);
+        Assert.Contains("Descuentos,30.00", reports.ExportCsv(report));
+    }
+
+    [Fact]
+    public void Venta_DescuentoMayorAlSubtotal_SeRechaza()
+    {
+        var service = _f.Salon.Services().First(s => s.Name == "Corte");
+
+        Assert.Throws<ValidationException>(() => _f.Salon.CreateSale(new SaleRequest(
+            1, "", "efectivo", null, [new SaleLineRequest("servicio", service.Id, 1)],
+            null, DiscountCents: 20000)));
+    }
+
+    [Fact]
+    public void Ticket_MuestraDescuentoYPropina()
+    {
+        var service = _f.Salon.Services().First(s => s.Name == "Corte");
+        var sale = _f.Salon.CreateSale(new SaleRequest(
+            1, "Cliente", "efectivo", null, [new SaleLineRequest("servicio", service.Id, 1)],
+            null, DiscountCents: 3000, TipCents: 2000));
+
+        var ticket = TicketService.Build(sale, "Barbería El Rayo");
+
+        Assert.Contains("Descuento", ticket);
+        Assert.Contains("Propina", ticket);
+        Assert.Contains("TOTAL", ticket);
+        Assert.Contains("140.00", ticket);
+    }
+
+    [Fact]
+    public void Recuperacion_ResetPinConCodigo()
+    {
+        var setup = _f.Salon.CompleteSetup(new SetupRequest(
+            "Barbería El Rayo", "Daniel", "1234", UseExampleCatalog: true));
+
+        Assert.Equal(8, setup.RecoveryCode.Length);
+        Assert.Throws<UnauthorizedException>(() => _f.Salon.ResetPinWithRecovery(
+            new PinRecoveryRequest("00000000", "5678")));
+
+        _f.Salon.ResetPinWithRecovery(new PinRecoveryRequest(setup.RecoveryCode, "5678"));
+        _f.Salon.RequirePin("5678");
+    }
+
+    [Fact]
+    public void Recuperacion_RegenerarCodigoInvalidaElAnterior()
+    {
+        var setup = _f.Salon.CompleteSetup(new SetupRequest(
+            "Barbería El Rayo", "Daniel", "1234", UseExampleCatalog: true));
+
+        var regenerated = _f.Salon.GenerateRecoveryCode("1234");
+        Assert.Equal(8, regenerated.Code.Length);
+
+        Assert.Throws<UnauthorizedException>(() => _f.Salon.ResetPinWithRecovery(
+            new PinRecoveryRequest(setup.RecoveryCode, "5678")));
+
+        _f.Salon.ResetPinWithRecovery(new PinRecoveryRequest(regenerated.Code, "5678"));
+        _f.Salon.RequirePin("5678");
+    }
 }

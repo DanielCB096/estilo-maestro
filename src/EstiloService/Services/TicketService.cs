@@ -35,6 +35,14 @@ public static class TicketService
         }
 
         text.AppendLine(new string('-', Width));
+        if (sale.DiscountCents > 0 || sale.TipCents > 0)
+        {
+            text.AppendLine(Row($"Subtotal {Money(sale.SubtotalCents)}"));
+            if (sale.DiscountCents > 0)
+                text.AppendLine(Row($"Descuento -{Money(sale.DiscountCents)}"));
+            if (sale.TipCents > 0)
+                text.AppendLine(Row($"Propina {Money(sale.TipCents)}"));
+        }
         text.AppendLine(Row($"TOTAL {Money(sale.TotalCents)}"));
         text.AppendLine($"Pago: {Method(sale.PaymentMethod)}");
         text.AppendLine(new string('-', Width));

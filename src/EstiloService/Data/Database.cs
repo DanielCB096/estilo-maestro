@@ -8,7 +8,7 @@ namespace EstiloService.Data;
 /// </summary>
 public sealed class Database
 {
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
 
     public Database(string path)
     {
@@ -221,6 +221,17 @@ public sealed class Database
                     ALTER TABLE appointments ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT '';
                     ALTER TABLE appointments ADD COLUMN cancelled_by TEXT NOT NULL DEFAULT '';
                     ALTER TABLE appointments ADD COLUMN cancelled_at TEXT NULL;
+                    """);
+            }
+
+            if (version < 5)
+            {
+                Exec(connection, """
+                    ALTER TABLE sales ADD COLUMN subtotal_cents INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE sales ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE sales ADD COLUMN tip_cents INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE sale_lines ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0;
+                    UPDATE sales SET subtotal_cents = total_cents WHERE subtotal_cents = 0;
                     """);
             }
 

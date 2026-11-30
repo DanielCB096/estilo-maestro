@@ -55,6 +55,15 @@ public static class Endpoints
             return Results.NoContent();
         });
 
+        api.MapPost("/settings/pin/recover", (PinRecoveryRequest request, SalonService salon) =>
+        {
+            salon.ResetPinWithRecovery(request);
+            return Results.NoContent();
+        });
+
+        api.MapPost("/settings/recovery", (RecoveryCodeRequest request, SalonService salon) =>
+            Results.Ok(salon.GenerateRecoveryCode(request.CurrentPin)));
+
         api.MapPost("/settings/business", (BusinessNameRequest request, SalonService salon) =>
             Results.Ok(new { businessName = salon.SetBusinessName(request.Name) }));
 

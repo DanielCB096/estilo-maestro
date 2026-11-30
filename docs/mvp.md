@@ -1,6 +1,6 @@
 # MVP de Estilo Maestro
 
-**Versión:** 0.5.0
+**Versión:** 0.6.0
 **Fecha:** 2026-11-30
 **Alcance:** barberías y estéticas con 4–8 estaciones y PC en recepción.
 
@@ -52,6 +52,24 @@
 - No permite dos turnos empalmados del mismo empleado; usa la duración del servicio.
 - Cancelar exige motivo y responsable; el turno libera el horario.
 
+## Descuento y propina
+
+- Se capturan en pesos al cobrar; el total se ajusta.
+- La comisión se calcula sobre el importe neto (después del descuento).
+- La propina no genera comisión y sí entra al total.
+- El ticket muestra subtotal, descuento, propina y total.
+
+## Recordatorios
+
+- La agenda muestra el próximo turno y resalta cuando faltan 15 minutos o menos.
+- Se pueden activar avisos del navegador; se disparan a 10 minutos si la pestaña está abierta.
+
+## Recuperación de PIN
+
+- Al configurar se muestra un código de 8 dígitos, una sola vez.
+- Con el código se restablece el PIN sin llamar a soporte.
+- El código se guarda con PBKDF2; se puede regenerar con el PIN actual.
+
 ## Respaldo
 
 - Al abrir se crea un respaldo si no hay uno del día.
@@ -89,7 +107,7 @@
 - El turno exige un servicio activo.
 - Ajustes muestra estados vacíos en empleados, servicios y productos.
 
-## Pendiente para 0.6.0
+## Pendiente para 0.7.0
 
 - Recordatorio local de turnos (sin API de WhatsApp).
 - Varias estaciones en la misma PC o tablet, sin nube.

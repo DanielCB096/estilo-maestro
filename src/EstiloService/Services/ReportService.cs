@@ -36,6 +36,16 @@ public sealed class ReportService
             WHERE status = 'pagada' AND created_at >= @from AND created_at < @to;
             """, c => Bind(c, "@from", fromStamp, "@to", toStamp));
 
+        var discounts = Database.ScalarLong(connection, """
+            SELECT COALESCE(SUM(discount_cents), 0) FROM sales
+            WHERE status = 'pagada' AND created_at >= @from AND created_at < @to;
+            """, c => Bind(c, "@from", fromStamp, "@to", toStamp));
+
+        var tips = Database.ScalarLong(connection, """
+            SELECT COALESCE(SUM(tip_cents), 0) FROM sales
+            WHERE status = 'pagada' AND created_at >= @from AND created_at < @to;
+            """, c => Bind(c, "@from", fromStamp, "@to", toStamp));
+
         long Method(string method) => Database.ScalarLong(connection, """
             SELECT COALESCE(SUM(total_cents), 0) FROM sales
             WHERE status = 'pagada' AND payment_method = @method
@@ -126,7 +136,8 @@ public sealed class ReportService
         return new ReportView(
             start.ToString("yyyy-MM-dd"), end.ToString("yyyy-MM-dd"),
             total, commission, Method("efectivo"), Method("tarjeta"), Method("transferencia"),
-            count, count == 0 ? 0 : total / count, lowStock, employees, services, days);
+            discounts, tips, count, count == 0 ? 0 : total / count, lowStock,
+            employees, services, days);
     }
 
     public string ExportCsv(ReportView report)
@@ -139,6 +150,8 @@ public sealed class ReportService
         csv.AppendLine($"Efectivo,{Money(report.CashCents)}");
         csv.AppendLine($"Tarjeta,{Money(report.CardCents)}");
         csv.AppendLine($"Transferencia,{Money(report.TransferCents)}");
+        csv.AppendLine($"Descuentos,{Money(report.DiscountCents)}");
+        csv.AppendLine($"Propinas,{Money(report.TipCents)}");
         csv.AppendLine($"Tickets,{report.SalesCount}");
         csv.AppendLine($"Ticket promedio,{Money(report.AverageTicketCents)}");
         csv.AppendLine($"Productos con stock bajo,{report.LowStockCount}");
