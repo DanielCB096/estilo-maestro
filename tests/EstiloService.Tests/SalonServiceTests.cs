@@ -135,7 +135,8 @@ public sealed class SalonServiceTests : IDisposable
         var cash = _f.Salon.Cash("2026-11-30");
         Assert.Equal(50000 + service.PriceCents - 5000, cash.ExpectedCents);
 
-        var closing = _f.Salon.CloseCash("2026-11-30", new CashCloseRequest(cash.ExpectedCents - 2000, "Faltó"));
+        _f.Salon.SetPin(null, "1234");
+        var closing = _f.Salon.CloseCash("2026-11-30", new CashCloseRequest(cash.ExpectedCents - 2000, "Faltó"), "1234");
         Assert.Equal(-2000, closing.DifferenceCents);
     }
 
@@ -143,9 +144,75 @@ public sealed class SalonServiceTests : IDisposable
     public void Corte_DosVeces_NoPermite()
     {
         var date = "2026-12-01";
-        _f.Salon.CloseCash(date, new CashCloseRequest(0, ""));
+        _f.Salon.SetPin(null, "1234");
+        _f.Salon.CloseCash(date, new CashCloseRequest(0, ""), "1234");
 
-        Assert.Throws<ValidationException>(() => _f.Salon.CloseCash(date, new CashCloseRequest(0, "")));
+        Assert.Throws<ValidationException>(() => _f.Salon.CloseCash(date, new CashCloseRequest(0, ""), "1234"));
+    }
+
+    [Fact]
+    public void Pin_SeConfiguraYProtege()
+    {
+        _f.Salon.SetPin(null, "1234");
+
+        Assert.True(_f.Salon.PinConfigured());
+        _f.Salon.RequirePin("1234");
+        Assert.Throws<UnauthorizedException>(() => _f.Salon.RequirePin("9999"));
+        Assert.Throws<UnauthorizedException>(() => _f.Salon.SetPin("0000", "5678"));
+
+        _f.Salon.SetPin("1234", "5678");
+        _f.Salon.RequirePin("5678");
+    }
+
+    [Fact]
+    public void Corte_SinPinConfigurado_NoCierra()
+    {
+        Assert.Throws<ValidationException>(() =>
+            _f.Salon.CloseCash("2026-12-05", new CashCloseRequest(0, ""), "1234"));
+    }
+
+    [Fact]
+    public void Comision_SinPin_NoLiquida()
+    {
+        var service = _f.Salon.Services().First();
+        _f.Salon.CreateSale(new SaleRequest(
+            1, "", "efectivo", null, [new SaleLineRequest("servicio", service.Id, 1)]));
+
+        Assert.Throws<ValidationException>(() => _f.Salon.PayCommission(
+            new CommissionPaymentRequest(1, "2026-11-30", "2026-11-30"), "1234"));
+
+        _f.Salon.SetPin(null, "1234");
+        Assert.Throws<UnauthorizedException>(() => _f.Salon.PayCommission(
+            new CommissionPaymentRequest(1, "2026-11-30", "2026-11-30"), "9999"));
+
+        var paid = _f.Salon.PayCommission(
+            new CommissionPaymentRequest(1, "2026-11-30", "2026-11-30"), "1234");
+        Assert.Equal(0, paid.PendingCents);
+    }
+
+    [Fact]
+    public void Ticket_TieneFolioTotalYAnchoDePapel()
+    {
+        var service = _f.Salon.Services().First(s => s.Name == "Corte");
+        var sale = _f.Salon.CreateSale(new SaleRequest(
+            1, "Cliente", "efectivo", null, [new SaleLineRequest("servicio", service.Id, 1)]));
+
+        var ticket = TicketService.Build(sale, "Barbería El Rayo");
+
+        Assert.Contains("BARBERÍA EL RAYO", ticket);
+        Assert.Contains(sale.Folio, ticket);
+        Assert.Contains("150.00", ticket);
+        Assert.Contains("Efectivo", ticket);
+        Assert.All(ticket.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None), line => Assert.True(line.Length <= TicketService.Width, line));
+    }
+
+    [Fact]
+    public void Ticket_EnvuelveDescripcionesLargas()
+    {
+        var lines = TicketService.Wrap("Corte con lavado y peinado especial para cabello largo");
+
+        Assert.True(lines.Count > 1);
+        Assert.All(lines, line => Assert.True(line.Length <= TicketService.Width));
     }
 
     [Fact]

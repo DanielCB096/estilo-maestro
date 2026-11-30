@@ -8,7 +8,7 @@ namespace EstiloService.Data;
 /// </summary>
 public sealed class Database
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     public Database(string path)
     {
@@ -176,6 +176,16 @@ public sealed class Database
                     """);
             }
 
+            if (version < 2)
+            {
+                Exec(connection, """
+                    CREATE TABLE settings (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    );
+                    """);
+            }
+
             Exec(connection, $"INSERT INTO schema_version (version) VALUES ({SchemaVersion});");
             Commit(connection);
         }
@@ -189,6 +199,11 @@ public sealed class Database
     private static void Seed(SqliteConnection connection)
     {
         var created = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+        Exec(connection, """
+            INSERT OR IGNORE INTO settings (key, value) VALUES
+            ('business_name', 'Estilo Maestro');
+            """);
 
         if (ScalarInt(connection, "SELECT COUNT(*) FROM employees;") == 0)
         {
@@ -250,6 +265,22 @@ public sealed class Database
 
     public static int ScalarInt(SqliteConnection connection, string sql, Action<SqliteCommand>? configure = null) =>
         (int)ScalarLong(connection, sql, configure);
+
+    public static string? Setting(SqliteConnection connection, string key) =>
+        ScalarText(connection, "SELECT value FROM settings WHERE key = @key;", c =>
+            c.Parameters.AddWithValue("@key", key));
+
+    public static void SetSetting(SqliteConnection connection, string key, string value)
+    {
+        Exec(connection, """
+            INSERT INTO settings (key, value) VALUES (@key, @value)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """, c =>
+        {
+            c.Parameters.AddWithValue("@key", key);
+            c.Parameters.AddWithValue("@value", value);
+        });
+    }
 
     public static string? ScalarText(SqliteConnection connection, string sql, Action<SqliteCommand>? configure = null)
     {

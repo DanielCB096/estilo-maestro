@@ -24,6 +24,49 @@ public sealed class SalonService
         _now = now ?? (() => DateTime.Now);
     }
 
+    public bool PinConfigured()
+    {
+        using var connection = _db.Open();
+        return !string.IsNullOrWhiteSpace(Database.Setting(connection, "admin_pin_hash"));
+    }
+
+    public void SetPin(string? currentPin, string newPin)
+    {
+        if (!PinHasher.IsValid(newPin))
+            throw new ValidationException("El PIN debe tener de 4 a 8 dígitos.");
+
+        using var connection = _db.Open();
+        var stored = Database.Setting(connection, "admin_pin_hash");
+        if (!string.IsNullOrWhiteSpace(stored) && !PinHasher.Verify(currentPin, stored))
+            throw new UnauthorizedException("El PIN actual no es correcto.");
+
+        Database.SetSetting(connection, "admin_pin_hash", PinHasher.Hash(newPin));
+    }
+
+    public void RequirePin(string? pin)
+    {
+        using var connection = _db.Open();
+        var stored = Database.Setting(connection, "admin_pin_hash");
+        if (string.IsNullOrWhiteSpace(stored))
+            throw new ValidationException("Configura un PIN de dueño en Ajustes antes de cerrar caja o liquidar comisiones.");
+        if (!PinHasher.Verify(pin, stored))
+            throw new UnauthorizedException("PIN incorrecto.");
+    }
+
+    public string BusinessName()
+    {
+        using var connection = _db.Open();
+        return Database.Setting(connection, "business_name") ?? "Estilo Maestro";
+    }
+
+    public string SetBusinessName(string? name)
+    {
+        var clean = Clean(name, "El nombre del negocio es obligatorio.");
+        using var connection = _db.Open();
+        Database.SetSetting(connection, "business_name", clean);
+        return clean;
+    }
+
     public IReadOnlyList<EmployeeView> Employees()
     {
         using var connection = _db.Open();
@@ -368,6 +411,12 @@ public sealed class SalonService
         }
     }
 
+    public SaleView? Sale(int id)
+    {
+        using var connection = _db.Open();
+        return ReadSale(connection, id);
+    }
+
     public IReadOnlyList<SaleView> Sales(string date)
     {
         var day = ParseDate(date);
@@ -465,8 +514,9 @@ public sealed class SalonService
         return result;
     }
 
-    public CommissionView PayCommission(CommissionPaymentRequest request)
+    public CommissionView PayCommission(CommissionPaymentRequest request, string? pin)
     {
+        RequirePin(pin);
         var start = ParseDate(request.FromDate);
         var end = ParseDate(request.ToDate);
         if (end < start) throw new ValidationException("La fecha final no puede ser menor a la inicial.");
@@ -524,8 +574,9 @@ public sealed class SalonService
             kind, request.AmountCents, request.Reason?.Trim() ?? string.Empty, Timestamp());
     }
 
-    public CashClosingView CloseCash(string date, CashCloseRequest request)
+    public CashClosingView CloseCash(string date, CashCloseRequest request, string? pin)
     {
+        RequirePin(pin);
         var day = ParseDate(date);
         if (request.CountedCents < 0) throw new ValidationException("El efectivo contado no puede ser negativo.");
 

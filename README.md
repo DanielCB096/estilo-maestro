@@ -70,10 +70,12 @@ El proxy de Vite manda `/api` al servicio local.
 | `POST /api/appointments/{id}/status` | Atendido o cancelado |
 | `POST /api/sales` | Cobro atómico con comisión |
 | `GET /api/commissions?from=&to=` | Comisiones por empleado |
-| `POST /api/commissions/pay` | Liquidar un periodo |
+| `POST /api/commissions/pay` | Liquidar un periodo (PIN) |
 | `GET /api/cash?date=` | Resumen de caja |
 | `POST /api/cash/movements` | Fondo, ingreso, gasto o retiro |
-| `POST /api/cash/close?date=` | Cerrar el corte |
+| `POST /api/cash/close?date=` | Cerrar el corte (PIN) |
+| `GET /api/sales/{id}/ticket` | Ticket térmico de 32 columnas |
+| `GET/POST /api/settings`, `POST /api/settings/pin` | Negocio y PIN |
 | `GET /api/license`, `POST /api/license` | Estado e importación de licencia |
 | `GET /api/health`, `GET /api/health/report` | Salud de la instalación |
 | `POST /api/backup` | Respaldo verificado |
@@ -98,9 +100,9 @@ imprimible está en `docs/validacion`:
 
 ## Estado
 
-**0.1.1** — MVP con agenda, cobro, comisiones, caja, licencia, respaldo y salud.
-Pendiente: PIN para corte y liquidación, recordatorios, multi-estación, MSI y
-piloto con 4 preventas.
+**0.2.0** — agenda, cobro, comisiones, caja con PIN, ticket térmico, licencia,
+respaldo y salud. Pendiente: recordatorios, multi-estación, MSI y piloto con 4
+preventas.
 
 ## Privacidad
 

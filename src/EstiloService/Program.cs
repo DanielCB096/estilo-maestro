@@ -90,6 +90,7 @@ app.UseExceptionHandler(errorApp =>
         var (status, message) = exception switch
         {
             ValidationException validation => (StatusCodes.Status400BadRequest, validation.Message),
+            UnauthorizedException unauthorized => (StatusCodes.Status401Unauthorized, unauthorized.Message),
             NotFoundException notFound => (StatusCodes.Status404NotFound, notFound.Message),
             _ => (StatusCodes.Status500InternalServerError, "Ocurrió un error inesperado."),
         };

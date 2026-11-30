@@ -292,3 +292,60 @@ ul.plain li { padding: 3px 0; color: var(--muted); }
   .grid.two, .grid.three, .metrics { grid-template-columns: 1fr; }
   .top { flex-direction: column; }
 }
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 50;
+}
+
+.modal {
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 18px;
+  width: 380px;
+  max-height: 90vh;
+  overflow: auto;
+}
+
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.modal-head h2 { margin: 0; }
+
+.ticket-print {
+  background: #fff;
+  color: #111;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre;
+  border: 1px dashed #cbd5e1;
+  padding: 12px;
+  overflow-x: auto;
+}
+
+@media print {
+  @page { margin: 4mm; }
+  body * { visibility: hidden; }
+  .ticket-print, .ticket-print * { visibility: visible; }
+  .ticket-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 58mm;
+    border: 0;
+    padding: 0;
+    font-size: 11px;
+    overflow: visible;
+  }
+}

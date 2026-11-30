@@ -1,6 +1,6 @@
 # MVP de Estilo Maestro
 
-**Versión:** 0.1.0
+**Versión:** 0.2.0
 **Fecha:** 2026-11-30
 **Alcance:** barberías y estéticas con 4–8 estaciones y PC en recepción.
 
@@ -33,6 +33,14 @@
 - Solo las ventas en efectivo entran al efectivo esperado.
 - Un día solo puede tener un corte; la diferencia se guarda con observaciones.
 
+## PIN y ticket
+
+- El PIN de dueño se configura en Ajustes y se guarda con PBKDF2-SHA256.
+- Se pide para cerrar el corte y para liquidar comisiones.
+- El ticket es de 32 columnas, con el nombre del negocio configurable.
+- Se imprime desde el navegador con `Ctrl+P` o el botón Imprimir.
+- Las ventas del día se pueden reimprimir desde Caja.
+
 ## Núcleo
 
 - Licencia offline RSA-PSS para el producto `estilo`; nunca bloquea.
@@ -40,11 +48,10 @@
 - `health.json` con producto, versión, esquema, licencia y respaldo.
 - Copia publicada en `%ProgramData%\SistemaMaestro\health\estilo.json`.
 
-## Pendiente para 0.2.0
+## Pendiente para 0.3.0
 
-- PIN para corte y liquidación de comisiones.
 - Recordatorio local de turnos (sin API de WhatsApp).
 - Varias estaciones en la misma PC o tablet, sin nube.
-- Impresión térmica del ticket.
+- Probar el ticket en una impresora térmica física.
 - MSI, icono y firma de código.
 - Validación de campo: 15 visitas y 4 preventas con anticipo.

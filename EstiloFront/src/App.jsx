@@ -13,9 +13,14 @@ const monday = () => {
 };
 
 async function api(path, options = {}) {
+  const { pin, headers, ...rest } = options;
   const response = await fetch('/api' + path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(pin ? { 'X-Pin': pin } : {}),
+      ...headers,
+    },
+    ...rest,
   });
   if (!response.ok) {
     let message = 'No se pudo completar la operación.';
@@ -31,6 +36,21 @@ async function api(path, options = {}) {
   return response.json();
 }
 
+async function fetchText(path) {
+  const response = await fetch('/api' + path);
+  if (!response.ok) {
+    let message = 'No se pudo obtener el ticket.';
+    try {
+      const body = await response.json();
+      if (body?.error) message = body.error;
+    } catch {
+      // Sin cuerpo JSON.
+    }
+    throw new Error(message);
+  }
+  return response.text();
+}
+
 const timeOf = (value) => (value ? value.slice(11, 16) : '');
 
 export default function App() {
@@ -42,6 +62,8 @@ export default function App() {
   const [appointments, setAppointments] = useState([]);
   const [dashboard, setDashboard] = useState(null);
   const [license, setLicense] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [ticket, setTicket] = useState(null);
   const [prefill, setPrefill] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -87,6 +109,7 @@ export default function App() {
   useEffect(() => {
     loadCatalog();
     api('/license').then(setLicense).catch(report);
+    api('/settings').then(setSettings).catch(report);
   }, []);
 
   useEffect(() => {
@@ -98,11 +121,20 @@ export default function App() {
     setTab('cobrar');
   };
 
+  const showTicket = async (saleId) => {
+    try {
+      setTicket({ text: await fetchText(`/sales/${saleId}/ticket`) });
+    } catch (problem) {
+      report(problem);
+    }
+  };
+
   const finishedSale = (sale) => {
     celebrate(`Venta ${sale.folio} por ${money(sale.totalCents)}.`);
     setPrefill(null);
     loadDay();
     loadCatalog();
+    showTicket(sale.id);
   };
 
   return (
@@ -165,16 +197,28 @@ export default function App() {
         />
       )}
 
-      {tab === 'comisiones' && <Comisiones onError={report} onNotice={celebrate} />}
+      {tab === 'comisiones' && (
+        <Comisiones settings={settings} onError={report} onNotice={celebrate} />
+      )}
 
       {tab === 'caja' && (
-        <Caja date={date} dashboard={dashboard} onReload={loadDay} onError={report} onNotice={celebrate} />
+        <Caja
+          date={date}
+          dashboard={dashboard}
+          settings={settings}
+          onReload={loadDay}
+          onTicket={showTicket}
+          onError={report}
+          onNotice={celebrate}
+        />
       )}
 
       {tab === 'ajustes' && (
         <Ajustes
           license={license}
           setLicense={setLicense}
+          settings={settings}
+          setSettings={setSettings}
           employees={employees}
           services={services}
           products={products}
@@ -183,6 +227,8 @@ export default function App() {
           onNotice={celebrate}
         />
       )}
+
+      <TicketModal ticket={ticket} onClose={() => setTicket(null)} />
     </div>
   );
 }
@@ -491,10 +537,11 @@ function Cobrar({ employees, services, products, prefill, onDone, onError }) {
   );
 }
 
-function Comisiones({ onError, onNotice }) {
+function Comisiones({ settings, onError, onNotice }) {
   const [from, setFrom] = useState(monday());
   const [to, setTo] = useState(today());
   const [rows, setRows] = useState([]);
+  const [pin, setPin] = useState('');
 
   const load = async () => {
     try {
@@ -512,6 +559,7 @@ function Comisiones({ onError, onNotice }) {
     try {
       await api('/commissions/pay', {
         method: 'POST',
+        pin,
         body: JSON.stringify({ employeeId, fromDate: from, toDate: to }),
       });
       onNotice('Comisión liquidada.');
@@ -527,8 +575,15 @@ function Comisiones({ onError, onNotice }) {
       <div className="filters">
         <label>Desde <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>Hasta <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label>PIN de dueño
+          <input type="password" inputMode="numeric" value={pin}
+            onChange={(e) => setPin(e.target.value)} placeholder="Para liquidar" />
+        </label>
         <button onClick={load}>Consultar</button>
       </div>
+      {!settings?.pinConfigured && (
+        <p className="pending">Configura un PIN en Ajustes para poder liquidar comisiones.</p>
+      )}
       <table>
         <thead>
           <tr>
@@ -551,7 +606,10 @@ function Comisiones({ onError, onNotice }) {
               <td>{money(row.paidCents)}</td>
               <td className={row.pendingCents > 0 ? 'pending' : ''}>{money(row.pendingCents)}</td>
               <td>
-                <button disabled={row.pendingCents <= 0} onClick={() => pay(row.employeeId)}>
+                <button
+                  disabled={row.pendingCents <= 0 || !settings?.pinConfigured}
+                  onClick={() => pay(row.employeeId)}
+                >
                   Liquidar
                 </button>
               </td>
@@ -564,23 +622,26 @@ function Comisiones({ onError, onNotice }) {
   );
 }
 
-function Caja({ date, dashboard, onReload, onError, onNotice }) {
+function Caja({ date, dashboard, settings, onReload, onTicket, onError, onNotice }) {
   const [summary, setSummary] = useState(null);
   const [movements, setMovements] = useState([]);
   const [closings, setClosings] = useState([]);
+  const [sales, setSales] = useState([]);
   const [movement, setMovement] = useState({ kind: 'fondo', amount: '', reason: '' });
-  const [close, setClose] = useState({ counted: '', notes: '' });
+  const [close, setClose] = useState({ counted: '', notes: '', pin: '' });
 
   const load = async () => {
     try {
-      const [cash, list, history] = await Promise.all([
+      const [cash, list, history, tickets] = await Promise.all([
         api(`/cash?date=${date}`),
         api(`/cash/movements?date=${date}`),
         api('/cash/closings?limit=10'),
+        api(`/sales?date=${date}`),
       ]);
       setSummary(cash);
       setMovements(list);
       setClosings(history);
+      setSales(tickets);
     } catch (problem) {
       onError(problem);
     }
@@ -615,13 +676,14 @@ function Caja({ date, dashboard, onReload, onError, onNotice }) {
     try {
       const result = await api(`/cash/close?date=${date}`, {
         method: 'POST',
+        pin: close.pin,
         body: JSON.stringify({
           countedCents: Math.round(Number(close.counted) * 100),
           notes: close.notes,
         }),
       });
       onNotice(`Corte cerrado. Diferencia: ${money(result.differenceCents)}.`);
-      setClose({ counted: '', notes: '' });
+      setClose({ counted: '', notes: '', pin: '' });
       load();
       onReload();
     } catch (problem) {
@@ -667,6 +729,25 @@ function Caja({ date, dashboard, onReload, onError, onNotice }) {
             ))}
             {movements.length === 0 && <p className="muted">Sin movimientos hoy.</p>}
           </div>
+
+          <h2 style={{ marginTop: 18 }}>Ventas del día</h2>
+          <table>
+            <thead>
+              <tr><th>Folio</th><th>Cliente</th><th>Método</th><th>Total</th><th></th></tr>
+            </thead>
+            <tbody>
+              {sales.map((sale) => (
+                <tr key={sale.id}>
+                  <td>{sale.folio}</td>
+                  <td>{sale.clientName || '—'}</td>
+                  <td>{sale.paymentMethod}</td>
+                  <td>{money(sale.totalCents)}</td>
+                  <td><button onClick={() => onTicket(sale.id)}>Ticket</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {sales.length === 0 && <p className="muted">Sin ventas hoy.</p>}
         </div>
 
         <div className="panel">
@@ -688,7 +769,16 @@ function Caja({ date, dashboard, onReload, onError, onNotice }) {
               <label>Observaciones
                 <input value={close.notes} onChange={(e) => setClose({ ...close, notes: e.target.value })} />
               </label>
-              <button className="primary" type="submit">Cerrar corte</button>
+              <label>PIN de dueño
+                <input type="password" inputMode="numeric" value={close.pin}
+                  onChange={(e) => setClose({ ...close, pin: e.target.value })} placeholder="4 a 8 dígitos" />
+              </label>
+              {!settings?.pinConfigured && (
+                <p className="pending">Configura un PIN en Ajustes antes de cerrar el corte.</p>
+              )}
+              <button className="primary" type="submit" disabled={!settings?.pinConfigured}>
+                Cerrar corte
+              </button>
             </form>
           )}
 
@@ -723,11 +813,50 @@ function Metric({ label, value, note }) {
   );
 }
 
-function Ajustes({ license, setLicense, employees, services, products, onReload, onError, onNotice }) {
+function Ajustes({ license, setLicense, settings, setSettings, employees, services, products, onReload, onError, onNotice }) {
   const [content, setContent] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [pinForm, setPinForm] = useState({ current: '', next: '', confirm: '' });
   const [employee, setEmployee] = useState({ name: '', commissionPercent: 40 });
   const [service, setService] = useState({ name: '', price: '', commissionPercent: 40, durationMinutes: 30 });
   const [product, setProduct] = useState({ name: '', price: '', stock: 0, commissionPercent: 10 });
+
+  useEffect(() => {
+    if (settings?.businessName) setBusinessName(settings.businessName);
+  }, [settings]);
+
+  const saveBusiness = async (event) => {
+    event.preventDefault();
+    try {
+      const result = await api('/settings/business', {
+        method: 'POST',
+        body: JSON.stringify({ name: businessName }),
+      });
+      setSettings({ ...settings, businessName: result.businessName });
+      onNotice('Nombre del negocio guardado.');
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const savePin = async (event) => {
+    event.preventDefault();
+    if (pinForm.next !== pinForm.confirm) {
+      onError(new Error('El PIN nuevo y su confirmación no coinciden.'));
+      return;
+    }
+    try {
+      await api('/settings/pin', {
+        method: 'POST',
+        body: JSON.stringify({ currentPin: pinForm.current, newPin: pinForm.next }),
+      });
+      setPinForm({ current: '', next: '', confirm: '' });
+      setSettings({ ...settings, pinConfigured: true });
+      onNotice('PIN actualizado. Se pedirá para cerrar caja y liquidar.');
+    } catch (problem) {
+      onError(problem);
+    }
+  };
 
   const importLicense = async () => {
     try {
@@ -858,6 +987,41 @@ function Ajustes({ license, setLicense, employees, services, products, onReload,
         </div>
       </div>
 
+      <div className="grid two">
+        <form className="panel" onSubmit={saveBusiness}>
+          <h2>Nombre del negocio</h2>
+          <p className="muted">Aparece en el ticket que se entrega al cliente.</p>
+          <label>Nombre
+            <input value={businessName} onChange={(e) => setBusinessName(e.target.value)} required />
+          </label>
+          <button type="submit">Guardar nombre</button>
+        </form>
+
+        <form className="panel" onSubmit={savePin}>
+          <h2>PIN de dueño</h2>
+          <p className="muted">Se pide para cerrar caja y liquidar comisiones. Nunca se guarda en texto plano.</p>
+          {settings?.pinConfigured && (
+            <label>PIN actual
+              <input type="password" inputMode="numeric" value={pinForm.current}
+                onChange={(e) => setPinForm({ ...pinForm, current: e.target.value })} />
+            </label>
+          )}
+          <div className="two-fields">
+            <label>PIN nuevo
+              <input type="password" inputMode="numeric" value={pinForm.next}
+                onChange={(e) => setPinForm({ ...pinForm, next: e.target.value })} required />
+            </label>
+            <label>Confirmar
+              <input type="password" inputMode="numeric" value={pinForm.confirm}
+                onChange={(e) => setPinForm({ ...pinForm, confirm: e.target.value })} required />
+            </label>
+          </div>
+          <button className="primary" type="submit">
+            {settings?.pinConfigured ? 'Cambiar PIN' : 'Configurar PIN'}
+          </button>
+        </form>
+      </div>
+
       <div className="grid three">
         <div className="panel">
           <h2>Empleados</h2>
@@ -931,5 +1095,25 @@ function Ajustes({ license, setLicense, employees, services, products, onReload,
         </div>
       </div>
     </section>
+  );
+}
+
+function TicketModal({ ticket, onClose }) {
+  if (!ticket) return null;
+
+  return (
+    <div className="overlay" role="dialog" aria-modal="true">
+      <div className="modal">
+        <div className="modal-head">
+          <h2>Ticket</h2>
+          <button className="ghost" onClick={onClose}>Cerrar</button>
+        </div>
+        <pre className="ticket-print">{ticket.text}</pre>
+        <div className="actions">
+          <button className="primary" onClick={() => window.print()}>Imprimir</button>
+          <button onClick={onClose}>Listo</button>
+        </div>
+      </div>
+    </div>
   );
 }

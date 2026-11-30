@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — 2026-11-30
+
+- PIN de dueño con PBKDF2-SHA256 para cerrar caja y liquidar comisiones.
+- Ticket térmico de 32 columnas, con nombre del negocio configurable e impresión.
+- Lista de ventas del día con reimpresión de ticket.
+- Esquema v2 con tabla de configuración; 15 pruebas.
+
+
 ## Sin publicar
 
 - Kit de validación: guion de entrevista, hoja de preventa y registro de 15 visitas.

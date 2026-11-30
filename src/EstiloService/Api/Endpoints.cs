@@ -37,6 +37,21 @@ public static class Endpoints
             return Results.Ok(info);
         });
 
+        api.MapGet("/settings", (SalonService salon) => Results.Ok(new
+        {
+            pinConfigured = salon.PinConfigured(),
+            businessName = salon.BusinessName(),
+        }));
+
+        api.MapPost("/settings/pin", (PinChangeRequest request, SalonService salon) =>
+        {
+            salon.SetPin(request.CurrentPin, request.NewPin);
+            return Results.NoContent();
+        });
+
+        api.MapPost("/settings/business", (BusinessNameRequest request, SalonService salon) =>
+            Results.Ok(new { businessName = salon.SetBusinessName(request.Name) }));
+
         api.MapGet("/dashboard", (string? date, SalonService salon) =>
             Results.Ok(salon.Dashboard(date ?? Today())));
 
@@ -83,14 +98,20 @@ public static class Endpoints
         api.MapPost("/sales", (SaleRequest request, SalonService salon) =>
             Results.Ok(salon.CreateSale(request)));
 
+        api.MapGet("/sales/{id:int}/ticket", (int id, SalonService salon) =>
+        {
+            var sale = salon.Sale(id) ?? throw new NotFoundException("La venta no existe.");
+            return Results.Text(TicketService.Build(sale, salon.BusinessName()), "text/plain; charset=utf-8");
+        });
+
         api.MapGet("/commissions", (string? from, string? to, SalonService salon) =>
         {
             var start = from ?? FirstOfWeek();
             var end = to ?? Today();
             return Results.Ok(salon.Commissions(start, end));
         });
-        api.MapPost("/commissions/pay", (CommissionPaymentRequest request, SalonService salon) =>
-            Results.Ok(salon.PayCommission(request)));
+        api.MapPost("/commissions/pay", (CommissionPaymentRequest request, HttpRequest http, SalonService salon) =>
+            Results.Ok(salon.PayCommission(request, http.Headers["X-Pin"])));
 
         api.MapGet("/cash", (string? date, SalonService salon) =>
             Results.Ok(salon.Cash(date ?? Today())));
@@ -98,8 +119,8 @@ public static class Endpoints
             Results.Ok(salon.CashMovements(date ?? Today())));
         api.MapPost("/cash/movements", (CashMovementRequest request, SalonService salon) =>
             Results.Ok(salon.AddCashMovement(request)));
-        api.MapPost("/cash/close", (string? date, CashCloseRequest request, SalonService salon) =>
-            Results.Ok(salon.CloseCash(date ?? Today(), request)));
+        api.MapPost("/cash/close", (string? date, CashCloseRequest request, HttpRequest http, SalonService salon) =>
+            Results.Ok(salon.CloseCash(date ?? Today(), request, http.Headers["X-Pin"])));
         api.MapGet("/cash/closings", (int? limit, SalonService salon) =>
             Results.Ok(salon.Closings(limit ?? 10)));
     }

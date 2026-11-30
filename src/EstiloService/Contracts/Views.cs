@@ -120,6 +120,12 @@ public sealed record CashCloseRequest(long CountedCents, string? Notes);
 
 public sealed record CommissionPaymentRequest(int EmployeeId, string FromDate, string ToDate);
 
+public sealed record PinChangeRequest(string? CurrentPin, string NewPin);
+
+public sealed record BusinessNameRequest(string Name);
+
 public sealed class ValidationException(string message) : Exception(message);
+
+public sealed class UnauthorizedException(string message) : Exception(message);
 
 public sealed class NotFoundException(string message) : Exception(message);

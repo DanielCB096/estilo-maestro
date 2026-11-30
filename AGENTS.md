@@ -8,6 +8,7 @@
 - La venta es **atómica**: venta, líneas, stock y turno en una sola transacción.
 - La comisión se calcula por línea y se congela en la venta.
 - La licencia **nunca bloquea**; solo avisa.
+- El PIN se guarda con PBKDF2-SHA256; nunca en texto plano.
 - No hay nube, telemetría, multi-sucursal ni CFDI.
 - No dupliques el contrato de salud: vive en `third_party/sistema-maestro-core`.
 - Antes de commit: `dotnet test EstiloMaestro.slnx -c Release` y
@@ -22,4 +23,4 @@
 
 ## Estado
 
-0.1.1 — MVP de barbería/estética. Pendiente PIN, recordatorios, MSI y piloto.
+0.2.0 — MVP de barbería/estética. Pendiente PIN, recordatorios, MSI y piloto.
