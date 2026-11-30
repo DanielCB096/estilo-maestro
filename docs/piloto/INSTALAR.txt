@@ -1,0 +1,42 @@
+ESTILO MAESTRO 0.2.0 — PAQUETE DE PILOTO
+=======================================
+
+IMPORTANTE: esta versión no tiene firma de código. Se entrega acompañada,
+en visita, no por descarga pública.
+
+1. Copia la carpeta completa a C:\EstiloMaestro
+   (no la pongas en Program Files).
+
+2. Abre EstiloMaestro.exe con doble clic.
+   Se abre una ventana de consola y el navegador en:
+   http://127.0.0.1:5190
+
+3. Si Windows muestra "Windows protegió su PC":
+   Más información > Ejecutar de todas formas.
+   El SHA-256 del ejecutable está en SHA256.txt.
+
+4. En Ajustes:
+   - Escribe el nombre del negocio (sale en el ticket).
+   - Configura un PIN de dueño de 4 a 8 dígitos.
+
+5. Prueba completa antes de irte:
+   - Crea un turno.
+   - Cóbralo con un servicio y un producto.
+   - Revisa la comisión en Comisiones.
+   - Imprime el ticket.
+   - Crea un respaldo en Ajustes.
+   - Cierra el corte con el PIN.
+
+6. Datos y respaldos:
+   %LocalAppData%\EstiloMaestro\estilo.db
+   %LocalAppData%\EstiloMaestro\backups\
+   No borres esa carpeta al actualizar.
+
+7. Para cerrar la aplicación: cierra la ventana de consola.
+
+8. Soporte:
+   Envía el archivo health.json y el último respaldo.
+   No envíes ventas, clientes ni datos del negocio sin permiso.
+
+Este paquete es para demostración y piloto. No se distribuye como producto
+terminado ni se publica en GitHub hasta completar la validación de campo.

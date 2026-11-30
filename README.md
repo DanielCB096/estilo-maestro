@@ -52,6 +52,18 @@ npm run dev
 
 El proxy de Vite manda `/api` al servicio local.
 
+## Paquete de piloto
+
+Para llevar a las visitas, sin publicar un release:
+
+```powershell
+./empaquetar-piloto.ps1
+```
+
+Genera `artifacts\piloto\EstiloMaestro-0.2.0-win-x64.zip` con el ejecutable,
+el front, la guía rápida, la hoja de registro y `SHA256.txt`. Se copia a USB y se
+instala acompañado. No se publica en GitHub hasta completar la validación.
+
 ## Publicar
 
 ```powershell

@@ -10,6 +10,7 @@
 - La licencia **nunca bloquea**; solo avisa.
 - El PIN se guarda con PBKDF2-SHA256; nunca en texto plano.
 - No hay nube, telemetría, multi-sucursal ni CFDI.
+- No publiques releases ni binarios en GitHub hasta cerrar 15 visitas y 4 preventas; el piloto va por USB.
 - No dupliques el contrato de salud: vive en `third_party/sistema-maestro-core`.
 - Antes de commit: `dotnet test EstiloMaestro.slnx -c Release` y
   `npm run build` en `EstiloFront`.

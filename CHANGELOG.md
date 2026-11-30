@@ -1,5 +1,11 @@
 # Changelog
 
+## Sin publicar
+
+- Paquete de piloto por USB: ejecutable autocontenido, guía rápida, registro y SHA-256.
+- Sin release público ni MSI hasta completar 15 visitas y 4 preventas.
+
+
 ## 0.2.0 — 2026-11-30
 
 - PIN de dueño con PBKDF2-SHA256 para cerrar caja y liquidar comisiones.
