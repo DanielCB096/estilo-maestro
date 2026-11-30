@@ -51,11 +51,6 @@ builder.Services.AddSingleton(provider => new HealthReportService(
     healthPath,
     healthPublishDirectory));
 
-builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-    policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
-        .AllowAnyHeader()
-        .AllowAnyMethod()));
-
 var app = builder.Build();
 
 var database = app.Services.GetRequiredService<Database>();
@@ -111,7 +106,6 @@ app.Use(async (context, next) =>
     await next();
 });
 
-app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
