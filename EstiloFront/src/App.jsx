@@ -129,6 +129,17 @@ export default function App() {
     }
   };
 
+  const completeSetup = async (result) => {
+    setSettings((current) => ({
+      ...current,
+      setupComplete: true,
+      businessName: result.businessName,
+      pinConfigured: true,
+    }));
+    await loadCatalog();
+    celebrate('Listo. Configuración guardada; ya puedes operar.');
+  };
+
   const finishedSale = (sale) => {
     celebrate(`Venta ${sale.folio} por ${money(sale.totalCents)}.`);
     setPrefill(null);
@@ -182,6 +193,7 @@ export default function App() {
           services={services}
           onReload={loadDay}
           onCheckout={checkout}
+          onGoToSettings={() => setTab('ajustes')}
           onError={report}
         />
       )}
@@ -193,6 +205,7 @@ export default function App() {
           products={products}
           prefill={prefill}
           onDone={finishedSale}
+          onGoToSettings={() => setTab('ajustes')}
           onError={report}
         />
       )}
@@ -228,6 +241,10 @@ export default function App() {
         />
       )}
 
+      {settings && !settings.setupComplete && (
+        <SetupModal settings={settings} onDone={completeSetup} onError={report} />
+      )}
+
       <TicketModal ticket={ticket} onClose={() => setTicket(null)} />
     </div>
   );
@@ -244,7 +261,7 @@ function LicenseBadge({ license }) {
   );
 }
 
-function Agenda({ date, appointments, employees, services, onReload, onCheckout, onError }) {
+function Agenda({ date, appointments, employees, services, onReload, onCheckout, onGoToSettings, onError }) {
   const [form, setForm] = useState({
     employeeId: '',
     clientName: '',
@@ -305,6 +322,16 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
 
   return (
     <section className="grid two">
+      {activeServices.length === 0 && (
+        <div className="panel empty" style={{ gridColumn: '1 / -1' }}>
+          <h2>Aún no hay servicios</h2>
+          <p className="muted">
+            Agrega tu primer servicio (corte, barba, tinte) para poder registrar turnos.
+          </p>
+          <button className="primary" onClick={onGoToSettings}>Agregar servicio en Ajustes</button>
+        </div>
+      )}
+
       <div className="panel">
         <h2>Turnos del día</h2>
         {appointments.length === 0 && <p className="muted">Sin turnos para esta fecha.</p>}
@@ -356,6 +383,7 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
           </label>
           <label>Servicio
             <select value={form.serviceId} onChange={(e) => setForm({ ...form, serviceId: e.target.value })}>
+              {activeServices.length === 0 && <option value="">Sin servicios</option>}
               {activeServices.map((service) => (
                 <option key={service.id} value={service.id}>
                   {service.name} · {money(service.priceCents)}
@@ -370,13 +398,15 @@ function Agenda({ date, appointments, employees, services, onReload, onCheckout,
         <label>Notas
           <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </label>
-        <button className="primary" type="submit">Guardar turno</button>
+        <button className="primary" type="submit" disabled={activeServices.length === 0}>
+          Guardar turno
+        </button>
       </form>
     </section>
   );
 }
 
-function Cobrar({ employees, services, products, prefill, onDone, onError }) {
+function Cobrar({ employees, services, products, prefill, onDone, onGoToSettings, onError }) {
   const [employeeId, setEmployeeId] = useState('');
   const [clientName, setClientName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
@@ -517,6 +547,12 @@ function Cobrar({ employees, services, products, prefill, onDone, onError }) {
 
       <div className="panel">
         <h2>Servicios</h2>
+        {activeServices.length === 0 && (
+          <>
+            <p className="muted">No hay servicios activos.</p>
+            <button onClick={onGoToSettings}>Agregar en Ajustes</button>
+          </>
+        )}
         <div className="chips">
           {activeServices.map((service) => (
             <button key={service.id} className="chip" onClick={() => addService(service.id)}>
@@ -525,6 +561,9 @@ function Cobrar({ employees, services, products, prefill, onDone, onError }) {
           ))}
         </div>
         <h2>Productos</h2>
+        {activeProducts.length === 0 && (
+          <p className="muted">Sin productos de reventa.</p>
+        )}
         <div className="chips">
           {activeProducts.map((product) => (
             <button key={product.id} className="chip" onClick={() => addProduct(product.id)} disabled={product.stock < 1}>
@@ -607,7 +646,7 @@ function Comisiones({ settings, onError, onNotice }) {
               <td className={row.pendingCents > 0 ? 'pending' : ''}>{money(row.pendingCents)}</td>
               <td>
                 <button
-                  disabled={row.pendingCents <= 0 || !settings?.pinConfigured}
+                  disabled={row.pendingCents <= 0 || !settings?.pinConfigured || !pin}
                   onClick={() => pay(row.employeeId)}
                 >
                   Liquidar
@@ -776,7 +815,7 @@ function Caja({ date, dashboard, settings, onReload, onTicket, onError, onNotice
               {!settings?.pinConfigured && (
                 <p className="pending">Configura un PIN en Ajustes antes de cerrar el corte.</p>
               )}
-              <button className="primary" type="submit" disabled={!settings?.pinConfigured}>
+              <button className="primary" type="submit" disabled={!settings?.pinConfigured || !close.pin}>
                 Cerrar corte
               </button>
             </form>
@@ -1033,6 +1072,7 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
             <button type="submit">Agregar</button>
           </form>
           <div className="list">
+            {employees.length === 0 && <p className="muted">Sin empleados todavía.</p>}
             {employees.map((item) => (
               <article key={item.id} className="row">
                 <div className="grow"><strong>{item.name}</strong><span>{item.commissionPercent}%</span></div>
@@ -1058,6 +1098,7 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
             <button type="submit">Agregar</button>
           </form>
           <div className="list">
+            {services.length === 0 && <p className="muted">Sin servicios todavía.</p>}
             {services.map((item) => (
               <article key={item.id} className="row">
                 <div className="grow"><strong>{item.name}</strong><span>{money(item.priceCents)} · {item.commissionPercent}%</span></div>
@@ -1083,6 +1124,7 @@ function Ajustes({ license, setLicense, settings, setSettings, employees, servic
             <button type="submit">Agregar</button>
           </form>
           <div className="list">
+            {products.length === 0 && <p className="muted">Sin productos todavía.</p>}
             {products.map((item) => (
               <article key={item.id} className="row">
                 <div className="grow"><strong>{item.name}</strong><span>{money(item.priceCents)} · stock {item.stock}</span></div>
@@ -1114,6 +1156,81 @@ function TicketModal({ ticket, onClose }) {
           <button onClick={onClose}>Listo</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function SetupModal({ settings, onDone, onError }) {
+  const [form, setForm] = useState({
+    businessName: settings?.businessName || 'Estilo Maestro',
+    ownerName: 'Dueño',
+    pin: '',
+    confirm: '',
+    useExampleCatalog: true,
+  });
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (form.pin !== form.confirm) {
+      onError(new Error('El PIN y su confirmación no coinciden.'));
+      return;
+    }
+
+    try {
+      const result = await api('/setup', {
+        method: 'POST',
+        body: JSON.stringify({
+          businessName: form.businessName,
+          ownerName: form.ownerName,
+          pin: form.pin,
+          useExampleCatalog: form.useExampleCatalog,
+        }),
+      });
+      onDone(result);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  return (
+    <div className="overlay" role="dialog" aria-modal="true">
+      <form className="modal setup" onSubmit={submit}>
+        <h2>Configura tu barbería</h2>
+        <p className="muted">
+          Tres datos y quedas listo. Podrás cambiarlos después en Ajustes.
+        </p>
+
+        <label>Nombre del negocio
+          <input value={form.businessName}
+            onChange={(e) => setForm({ ...form, businessName: e.target.value })} required />
+        </label>
+        <label>Tu nombre (dueño o encargado)
+          <input value={form.ownerName}
+            onChange={(e) => setForm({ ...form, ownerName: e.target.value })} required />
+        </label>
+        <div className="two-fields">
+          <label>PIN de 4 a 8 dígitos
+            <input type="password" inputMode="numeric" value={form.pin}
+              onChange={(e) => setForm({ ...form, pin: e.target.value })} required />
+          </label>
+          <label>Confirmar PIN
+            <input type="password" inputMode="numeric" value={form.confirm}
+              onChange={(e) => setForm({ ...form, confirm: e.target.value })} required />
+          </label>
+        </div>
+
+        <label className="check">
+          <input type="checkbox" checked={form.useExampleCatalog}
+            onChange={(e) => setForm({ ...form, useExampleCatalog: e.target.checked })} />
+          <span>Empezar con servicios y productos de ejemplo (puedes editarlos)</span>
+        </label>
+
+        <p className="muted small">
+          El PIN se pide para cerrar caja y liquidar comisiones. Se guarda cifrado.
+        </p>
+
+        <button className="primary" type="submit">Empezar a operar</button>
+      </form>
     </div>
   );
 }

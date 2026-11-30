@@ -110,6 +110,13 @@ public sealed class SalonServiceTests : IDisposable
     }
 
     [Fact]
+    public void Turno_SinServicio_NoSeGuarda()
+    {
+        Assert.Throws<ValidationException>(() => _f.Salon.AddAppointment(
+            new AppointmentRequest(1, "Ana", "555", null, "2026-11-30T13:00", "")));
+    }
+
+    [Fact]
     public void Comisiones_AgrupaPorEmpleado()
     {
         var service = _f.Salon.Services().First(s => s.Name == "Barba");
@@ -148,6 +155,34 @@ public sealed class SalonServiceTests : IDisposable
         _f.Salon.CloseCash(date, new CashCloseRequest(0, ""), "1234");
 
         Assert.Throws<ValidationException>(() => _f.Salon.CloseCash(date, new CashCloseRequest(0, ""), "1234"));
+    }
+
+    [Fact]
+    public void Setup_ConfiguraNegocioDuennoPinYDejaLimpio()
+    {
+        var result = _f.Salon.CompleteSetup(new SetupRequest(
+            "Barbería El Rayo", "Daniel", "1234", UseExampleCatalog: false));
+
+        Assert.True(result.SetupComplete);
+        Assert.Equal("Barbería El Rayo", _f.Salon.BusinessName());
+        Assert.True(_f.Salon.PinConfigured());
+        _f.Salon.RequirePin("1234");
+
+        var active = _f.Salon.Employees().Where(e => e.Active).ToList();
+        Assert.Single(active);
+        Assert.Equal("Daniel", active[0].Name);
+        Assert.Empty(_f.Salon.Services().Where(s => s.Active));
+        Assert.Empty(_f.Salon.Products().Where(p => p.Active));
+    }
+
+    [Fact]
+    public void Setup_ConEjemplos_ConservaServiciosYProductos()
+    {
+        _f.Salon.CompleteSetup(new SetupRequest(
+            "Barbería El Rayo", "Daniel", "5678", UseExampleCatalog: true));
+
+        Assert.NotEmpty(_f.Salon.Services().Where(s => s.Active));
+        Assert.NotEmpty(_f.Salon.Products().Where(p => p.Active));
     }
 
     [Fact]

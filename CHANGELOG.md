@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1 — 2026-11-30
+
+- Instalación limpia sin catálogo de ejemplo: se borran los datos de muestra.
+- Guía en Agenda y Cobrar cuando no hay servicios; el turno exige servicio.
+- Estados vacíos en Ajustes.
+
+
+## 0.3.0 — 2026-11-30
+
+- Configuración inicial guiada: negocio, dueño y PIN; opción de catálogo de ejemplo.
+- Al abrir, el servicio lanza el navegador y evita una segunda instancia.
+- Mensaje claro si el puerto 5190 está ocupado; favicon propio.
+- 17 pruebas.
+
+
 ## Sin publicar
 
 - Paquete de piloto por USB: ejecutable autocontenido, guía rápida, registro y SHA-256.

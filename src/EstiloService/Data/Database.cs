@@ -202,7 +202,8 @@ public sealed class Database
 
         Exec(connection, """
             INSERT OR IGNORE INTO settings (key, value) VALUES
-            ('business_name', 'Estilo Maestro');
+            ('business_name', 'Estilo Maestro'),
+            ('setup_complete', '0');
             """);
 
         if (ScalarInt(connection, "SELECT COUNT(*) FROM employees;") == 0)

@@ -122,6 +122,14 @@ public sealed record CommissionPaymentRequest(int EmployeeId, string FromDate, s
 
 public sealed record PinChangeRequest(string? CurrentPin, string NewPin);
 
+public sealed record SetupRequest(
+    string BusinessName,
+    string OwnerName,
+    string Pin,
+    bool UseExampleCatalog);
+
+public sealed record SetupResult(bool SetupComplete, string BusinessName, bool PinConfigured);
+
 public sealed record BusinessNameRequest(string Name);
 
 public sealed class ValidationException(string message) : Exception(message);

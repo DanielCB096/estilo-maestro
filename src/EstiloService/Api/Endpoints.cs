@@ -41,7 +41,11 @@ public static class Endpoints
         {
             pinConfigured = salon.PinConfigured(),
             businessName = salon.BusinessName(),
+            setupComplete = salon.SetupComplete(),
         }));
+
+        api.MapPost("/setup", (SetupRequest request, SalonService salon) =>
+            Results.Ok(salon.CompleteSetup(request)));
 
         api.MapPost("/settings/pin", (PinChangeRequest request, SalonService salon) =>
         {

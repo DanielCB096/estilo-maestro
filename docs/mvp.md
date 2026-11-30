@@ -1,8 +1,14 @@
 # MVP de Estilo Maestro
 
-**Versión:** 0.2.0
+**Versión:** 0.3.1
 **Fecha:** 2026-11-30
 **Alcance:** barberías y estéticas con 4–8 estaciones y PC en recepción.
+
+## Primer arranque
+
+- Modal de configuración: negocio, dueño/encargado y PIN.
+- El catálogo de ejemplo es opcional; si se desactiva, se borran los datos de muestra.
+- El servicio abre el navegador, evita una segunda instancia y avisa si el puerto está ocupado.
 
 ## Flujo diario
 
@@ -48,7 +54,13 @@
 - `health.json` con producto, versión, esquema, licencia y respaldo.
 - Copia publicada en `%ProgramData%\SistemaMaestro\health\estilo.json`.
 
-## Pendiente para 0.3.0
+## Hallazgos de la instalación
+
+- Sin catálogo, Agenda y Cobrar muestran una guía para agregar el primer servicio.
+- El turno exige un servicio activo.
+- Ajustes muestra estados vacíos en empleados, servicios y productos.
+
+## Pendiente para 0.4.0
 
 - Recordatorio local de turnos (sin API de WhatsApp).
 - Varias estaciones en la misma PC o tablet, sin nube.

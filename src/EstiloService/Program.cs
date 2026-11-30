@@ -2,8 +2,16 @@ using EstiloService.Api;
 using EstiloService.Contracts;
 using EstiloService.Data;
 using EstiloService.Services;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using SistemaMaestro.Core.Health;
+
+using var singleInstance = new Mutex(true, "EstiloMaestro", out var isFirstInstance);
+if (!isFirstInstance)
+{
+    OpenBrowser("http://127.0.0.1:5190");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -112,6 +120,37 @@ app.UseStaticFiles();
 
 Endpoints.Map(app);
 
-app.Run();
+var openBrowser = builder.Configuration["Estilo:OpenBrowser"] != "false" &&
+                  !args.Contains("--no-browser");
+if (openBrowser)
+{
+    var url = builder.Configuration["Estilo:Urls"] ?? "http://127.0.0.1:5190";
+    app.Lifetime.ApplicationStarted.Register(() => OpenBrowser(url));
+}
+
+try
+{
+    app.Run();
+}
+catch (IOException exception)
+{
+    Console.Error.WriteLine();
+    Console.Error.WriteLine("No se pudo iniciar Estilo Maestro.");
+    Console.Error.WriteLine("Puede que el puerto 5190 esté ocupado por otro programa.");
+    Console.Error.WriteLine(exception.Message);
+    Environment.ExitCode = 1;
+}
+
+static void OpenBrowser(string url)
+{
+    try
+    {
+        Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+    }
+    catch
+    {
+        // Si no hay navegador, el usuario puede abrir la URL a mano.
+    }
+}
 
 public partial class Program;

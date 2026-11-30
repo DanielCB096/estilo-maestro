@@ -158,6 +158,8 @@ h2 {
 .grid.two { grid-template-columns: 1.4fr 1fr; }
 .grid.three { grid-template-columns: repeat(3, 1fr); }
 
+.panel.empty { border-style: dashed; background: #fbfaff; }
+
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -312,6 +314,19 @@ ul.plain li { padding: 3px 0; color: var(--muted); }
   max-height: 90vh;
   overflow: auto;
 }
+
+.modal.setup { width: 460px; }
+
+label.check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink);
+}
+
+label.check input { width: auto; margin-top: 2px; }
+
+.small { font-size: 11px; }
 
 .modal-head {
   display: flex;

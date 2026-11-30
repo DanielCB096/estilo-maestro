@@ -24,6 +24,89 @@ public sealed class SalonService
         _now = now ?? (() => DateTime.Now);
     }
 
+    public bool SetupComplete()
+    {
+        using var connection = _db.Open();
+        return Database.Setting(connection, "setup_complete") == "1";
+    }
+
+    public SetupResult CompleteSetup(SetupRequest request)
+    {
+        var business = Clean(request.BusinessName, "El nombre del negocio es obligatorio.");
+        var owner = Clean(request.OwnerName, "El nombre del dueño o encargado es obligatorio.");
+        var hash = PinHasher.Hash(request.Pin);
+
+        using var connection = _db.Open();
+        Database.BeginImmediate(connection);
+        try
+        {
+            Database.SetSetting(connection, "business_name", business);
+            Database.SetSetting(connection, "admin_pin_hash", hash);
+
+            var ownerId = Database.ScalarLong(connection, "SELECT id FROM employees ORDER BY id LIMIT 1;");
+            if (ownerId == 0)
+            {
+                Database.Exec(connection, """
+                    INSERT INTO employees (name, commission_percent, created_at)
+                    VALUES (@name, 40, @now);
+                    """, c =>
+                {
+                    c.Parameters.AddWithValue("@name", owner);
+                    c.Parameters.AddWithValue("@now", Timestamp());
+                });
+                ownerId = Database.ScalarLong(connection, "SELECT last_insert_rowid();");
+            }
+            else
+            {
+                Database.Exec(connection, "UPDATE employees SET name = @name, active = 1 WHERE id = @id;", c =>
+                {
+                    c.Parameters.AddWithValue("@name", owner);
+                    c.Parameters.AddWithValue("@id", ownerId);
+                });
+            }
+
+            var hasSales = Database.ScalarInt(connection, "SELECT COUNT(*) FROM sales;") > 0;
+            if (hasSales)
+            {
+                Database.Exec(connection,
+                    "UPDATE employees SET active = CASE WHEN id = @owner THEN 1 ELSE 0 END;", c =>
+                    {
+                        c.Parameters.AddWithValue("@owner", ownerId);
+                    });
+            }
+            else
+            {
+                Database.Exec(connection, "DELETE FROM employees WHERE id <> @owner;", c =>
+                {
+                    c.Parameters.AddWithValue("@owner", ownerId);
+                });
+            }
+
+            if (!request.UseExampleCatalog)
+            {
+                if (hasSales)
+                {
+                    Database.Exec(connection, "UPDATE services SET active = 0;");
+                    Database.Exec(connection, "UPDATE products SET active = 0;");
+                }
+                else
+                {
+                    Database.Exec(connection, "DELETE FROM services;");
+                    Database.Exec(connection, "DELETE FROM products;");
+                }
+            }
+
+            Database.SetSetting(connection, "setup_complete", "1");
+            Database.Commit(connection);
+            return new SetupResult(true, business, true);
+        }
+        catch
+        {
+            Database.Rollback(connection);
+            throw;
+        }
+    }
+
     public bool PinConfigured()
     {
         using var connection = _db.Open();
@@ -231,15 +314,14 @@ public sealed class SalonService
                 c.Parameters.AddWithValue("@id", request.EmployeeId);
             }) ?? throw new ValidationException("El empleado no existe o está inactivo.");
 
-        string? serviceName = null;
-        if (request.ServiceId is { } serviceId)
-        {
-            serviceName = Database.ScalarText(connection,
-                "SELECT name FROM services WHERE id = @id AND active = 1;", c =>
-                {
-                    c.Parameters.AddWithValue("@id", serviceId);
-                }) ?? throw new ValidationException("El servicio no existe o está inactivo.");
-        }
+        if (request.ServiceId is not { } serviceId)
+            throw new ValidationException("Elige un servicio para el turno.");
+
+        var serviceName = Database.ScalarText(connection,
+            "SELECT name FROM services WHERE id = @id AND active = 1;", c =>
+            {
+                c.Parameters.AddWithValue("@id", serviceId);
+            }) ?? throw new ValidationException("El servicio no existe o está inactivo.");
 
         Database.Exec(connection, """
             INSERT INTO appointments
@@ -250,7 +332,7 @@ public sealed class SalonService
             c.Parameters.AddWithValue("@employee", request.EmployeeId);
             c.Parameters.AddWithValue("@client", name);
             c.Parameters.AddWithValue("@phone", request.ClientPhone?.Trim() ?? string.Empty);
-            c.Parameters.AddWithValue("@service", (object?)request.ServiceId ?? DBNull.Value);
+            c.Parameters.AddWithValue("@service", serviceId);
             c.Parameters.AddWithValue("@starts", starts.ToString("yyyy-MM-dd HH:mm:ss"));
             c.Parameters.AddWithValue("@notes", request.Notes?.Trim() ?? string.Empty);
             c.Parameters.AddWithValue("@now", Timestamp());
@@ -259,7 +341,7 @@ public sealed class SalonService
         var id = (int)Database.ScalarLong(connection, "SELECT last_insert_rowid();");
         return new AppointmentView(
             id, request.EmployeeId, employee, name, request.ClientPhone?.Trim() ?? string.Empty,
-            request.ServiceId, serviceName ?? string.Empty,
+            serviceId, serviceName,
             starts.ToString("yyyy-MM-dd HH:mm:ss"), "pendiente", request.Notes?.Trim() ?? string.Empty);
     }
 

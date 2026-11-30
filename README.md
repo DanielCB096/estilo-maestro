@@ -52,6 +52,18 @@ npm run dev
 
 El proxy de Vite manda `/api` al servicio local.
 
+## Primer arranque
+
+Al abrir por primera vez, la app pide:
+
+1. Nombre del negocio.
+2. Nombre del dueño o encargado.
+3. PIN de 4 a 8 dígitos.
+
+Después abre el panel en el navegador automáticamente. El catálogo de ejemplo
+es opcional; si no lo quieres, la app empieza vacía (sin empleados, servicios ni
+productos de muestra) para que cargues los tuyos.
+
 ## Paquete de piloto
 
 Para llevar a las visitas, sin publicar un release:
@@ -112,9 +124,9 @@ imprimible está en `docs/validacion`:
 
 ## Estado
 
-**0.2.0** — agenda, cobro, comisiones, caja con PIN, ticket térmico, licencia,
-respaldo y salud. Pendiente: recordatorios, multi-estación, MSI y piloto con 4
-preventas.
+**0.3.1** — configuración inicial guiada, agenda, cobro, comisiones, caja con
+PIN, ticket térmico, licencia, respaldo y salud. Pendiente: recordatorios,
+multi-estación, instalador y piloto con 4 preventas.
 
 ## Privacidad
 

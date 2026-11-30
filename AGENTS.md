@@ -24,4 +24,4 @@
 
 ## Estado
 
-0.2.0 — MVP de barbería/estética. Pendiente PIN, recordatorios, MSI y piloto.
+0.3.1 — MVP de barbería/estética. Pendiente PIN, recordatorios, MSI y piloto.
